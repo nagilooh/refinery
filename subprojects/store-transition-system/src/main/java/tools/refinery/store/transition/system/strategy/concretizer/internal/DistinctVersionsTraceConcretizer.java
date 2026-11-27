@@ -585,9 +585,14 @@ public class DistinctVersionsTraceConcretizer extends TraceConcretizer {
 	}
 
 	private <A extends AbstractValue<A, C>, C> void mergeCandidateValue(PartialSymbol<A, C> partialSymbol, Tuple key) {
-		var partialInterpretation = reasoningAdapter.getPartialInterpretation(Concreteness.CANDIDATE, partialSymbol);
+		var candidateValue = reasoningAdapter.getPartialInterpretation(Concreteness.CANDIDATE, partialSymbol).get(key);
+		var partialValue = reasoningAdapter.getPartialInterpretation(Concreteness.PARTIAL, partialSymbol).get(key);
+		if (candidateValue.equals(partialValue)) {
+			// Merging a value the partial model already has refines nothing
+			return;
+		}
 		var refiner = reasoningAdapter.getRefiner(partialSymbol);
-		refiner.merge(key, partialInterpretation.get(key));
+		refiner.merge(key, candidateValue);
 	}
 
 	private Boolean propagateForward(int stateIndex, boolean checkAccepted) {
