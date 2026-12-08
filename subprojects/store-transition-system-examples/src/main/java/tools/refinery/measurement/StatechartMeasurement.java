@@ -1,9 +1,6 @@
 package tools.refinery.measurement;
 
-import tools.refinery.logic.dnf.Query;
-import tools.refinery.logic.dnf.RelationalQuery;
 import tools.refinery.logic.term.Variable;
-import tools.refinery.logic.term.cardinalityinterval.CardinalityInterval;
 import tools.refinery.logic.term.cardinalityinterval.CardinalityIntervals;
 import tools.refinery.logic.term.truthvalue.TruthValue;
 import tools.refinery.store.dse.modification.ModificationAdapter;
@@ -12,13 +9,11 @@ import tools.refinery.store.dse.transition.DesignSpaceExplorationAdapter;
 import tools.refinery.store.dse.transition.Rule;
 import tools.refinery.store.query.interpreter.QueryInterpreterAdapter;
 import tools.refinery.store.reasoning.ReasoningAdapter;
-import tools.refinery.store.reasoning.ReasoningBuilder;
 import tools.refinery.store.reasoning.actions.CleanupActionLiteral;
 import tools.refinery.store.reasoning.actions.CreateNewActionLiteral;
 import tools.refinery.store.reasoning.actions.PartialActionLiterals;
 import tools.refinery.store.reasoning.interpretation.PartialNeighborhoodCalculator;
 import tools.refinery.store.reasoning.literal.Concreteness;
-import tools.refinery.store.reasoning.literal.Modality;
 import tools.refinery.store.reasoning.representation.PartialRelation;
 import tools.refinery.store.reasoning.seed.ModelSeed;
 import tools.refinery.store.reasoning.translator.ConcretizationSettings;
@@ -91,7 +86,6 @@ public class StatechartMeasurement extends MeasurementBase {
 			.reference(outgoingTransition, referenceBuilder -> referenceBuilder
 					.source(stateClass)
 					.target(transitionClass)
-					.containment(true)
 					.opposite(source)
 					.defaultValue(TruthValue.FALSE))
 			.reference(incomingTransition, referenceBuilder -> referenceBuilder
@@ -103,6 +97,7 @@ public class StatechartMeasurement extends MeasurementBase {
 					.source(transitionClass)
 					.target(stateClass)
 					.opposite(outgoingTransition)
+					.multiplicity(CardinalityIntervals.ONE, sourceInvalidMultiplicity)
 					.defaultValue(TruthValue.FALSE))
 			.reference(target, referenceBuilder -> referenceBuilder
 					.source(transitionClass)
@@ -155,7 +150,6 @@ public class StatechartMeasurement extends MeasurementBase {
 					)
 					.action(
 							new CleanupActionLiteral(t, true)
-//							PartialActionLiterals.modify(stateClass, TRUE, s)
 					)));
 
 	PartialRelation injectNoOutgoingPreconditionPartialRelation = new PartialRelation(
@@ -404,7 +398,6 @@ public class StatechartMeasurement extends MeasurementBase {
 			String relationName = mapEntry.getKey();
 			Map<Tuple, TruthValue> valueMap = mapEntry.getValue();
 			var partialRelation = switch (relationName) {
-				case outgoingTransitionRelationName -> outgoingTransition;
 				case sourceRelationName -> source;
 				case targetRelationName -> target;
 				default -> null;
@@ -425,6 +418,7 @@ public class StatechartMeasurement extends MeasurementBase {
 			String relationName = mapEntry.getKey();
 			Map<Tuple, TruthValue> valueMap = mapEntry.getValue();
 			var partialRelation = switch (relationName) {
+				case outgoingTransitionRelationName -> outgoingTransition;
 				case incomingTransitionRelationName -> incomingTransition;
 				default -> null;
 			};
