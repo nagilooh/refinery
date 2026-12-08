@@ -189,4 +189,4 @@ if __name__ == "__main__":
     for model_size in [20, 200, 2000, 20000, 200000]:
         for scenario in ['batch', 'inject', 'repair']:
             for abstraction in ['concrete', 'abstract']:
-                generate_random_statechart(num_states=int(model_size/4), num_transitions=int(model_size/4*3), scenario=scenario, abstraction=abstraction, folder="models/statechart_asbtraction_test")
+                generate_random_statechart(num_states=int(model_size/4), num_transitions=int(model_size/4*3), scenario=scenario, abstraction=abstraction, folder="models/statechart_abstraction_test")
