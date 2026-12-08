@@ -2,10 +2,9 @@ package tools.refinery.measurement;
 
 import tools.refinery.logic.dnf.Query;
 import tools.refinery.logic.dnf.RelationalQuery;
-import tools.refinery.logic.literal.Literals;
 import tools.refinery.logic.term.Variable;
+import tools.refinery.logic.term.cardinalityinterval.CardinalityInterval;
 import tools.refinery.logic.term.cardinalityinterval.CardinalityIntervals;
-import tools.refinery.logic.term.int_.IntTerms;
 import tools.refinery.logic.term.truthvalue.TruthValue;
 import tools.refinery.store.dse.modification.ModificationAdapter;
 import tools.refinery.store.dse.propagation.PropagationAdapter;
@@ -52,6 +51,7 @@ public class StatechartMeasurement extends MeasurementBase {
 	Map<Tuple, TruthValue> incomingTransitionSet = new HashMap<>();
 	Map<Tuple, TruthValue> sourceSet = new HashMap<>();
 	Map<Tuple, TruthValue> targetSet = new HashMap<>();
+	Map<Tuple, TruthValue> existsSet = new HashMap<>();
 
 	Map<Tuple, TruthValue> activeSet = new HashMap<>();
 
@@ -68,6 +68,7 @@ public class StatechartMeasurement extends MeasurementBase {
 	static final String incomingTransitionRelationName = "incoming";
 	static final String sourceRelationName = "source";
 	static final String targetRelationName = "target";
+	static final String existsName = "exists";
 
 	static final String activeAttributeName = "active";
 
@@ -77,6 +78,7 @@ public class StatechartMeasurement extends MeasurementBase {
     PartialRelation outgoingTransition = new PartialRelation(outgoingTransitionRelationName, 2);
 	PartialRelation incomingTransition = new PartialRelation(incomingTransitionRelationName, 2);
     PartialRelation source = new PartialRelation(sourceRelationName, 2);
+	PartialRelation sourceInvalidMultiplicity = new PartialRelation("source::invalidMultiplicity", 1);
     PartialRelation target = new PartialRelation(targetRelationName, 2);
 	PartialRelation targetInvalidMultiplicity = new PartialRelation("target::invalidMultiplicity", 1);
 
@@ -89,19 +91,34 @@ public class StatechartMeasurement extends MeasurementBase {
 			.reference(outgoingTransition, referenceBuilder -> referenceBuilder
 					.source(stateClass)
 					.target(transitionClass)
+//					.containment(true)
+					.opposite(source)
 					.defaultValue(TruthValue.FALSE))
 			.reference(incomingTransition, referenceBuilder -> referenceBuilder
 					.source(stateClass)
 					.target(transitionClass)
+					.opposite(target)
+					.defaultValue(TruthValue.FALSE))
+			.reference(source, referenceBuilder -> referenceBuilder
+					.source(transitionClass)
+					.target(stateClass)
+					.opposite(outgoingTransition)
+					.multiplicity(CardinalityIntervals.ONE, sourceInvalidMultiplicity)
+					.defaultValue(TruthValue.FALSE))
+			.reference(target, referenceBuilder -> referenceBuilder
+					.source(transitionClass)
+					.target(stateClass)
+					.opposite(incomingTransition)
+					.multiplicity(CardinalityIntervals.ONE, targetInvalidMultiplicity)
 					.defaultValue(TruthValue.FALSE))
 			;
 
 	Metamodel metamodel = builder.build();
 
-	RelationalQuery hasLoop;
-	RelationalQuery hasLoopLifted;
-	RelationalQuery noOutgoing;
-	RelationalQuery noOutgoingLifted;
+//	RelationalQuery hasLoop;
+//	RelationalQuery hasLoopLifted;
+//	RelationalQuery noOutgoing;
+//	RelationalQuery noOutgoingLifted;
 
 
     PartialRelation stateTransitionPreconditionPartialRelation = new PartialRelation("stateTransition_precondition", 3);
@@ -144,8 +161,8 @@ public class StatechartMeasurement extends MeasurementBase {
 							incomingTransition.call(s, t)
 					)
 					.action(
-							new CleanupActionLiteral(t, true),
-							PartialActionLiterals.modify(stateClass, TRUE, s)
+							new CleanupActionLiteral(t, true)
+//							PartialActionLiterals.modify(stateClass, TRUE, s)
 					)));
 
 	PartialRelation injectNoOutgoingPreconditionPartialRelation = new PartialRelation(
@@ -163,17 +180,16 @@ public class StatechartMeasurement extends MeasurementBase {
 					)));
 
 	PartialRelation repairNoOutgoingPreconditionPartialRelation = new PartialRelation(
-			"repairNoOutgoing_precondition", 2);
+			"repairNoOutgoing_precondition", 1);
 	TransitionRule repairNoOutgoing = new TransitionRule(repairNoOutgoingPreconditionPartialRelation,
-			Rule.of("repairNoOutgoing", (builder, s1, s2) -> builder
+			Rule.of("repairNoOutgoing", (builder, s1) -> builder
 					.clause(
 							stateClass.call(s1),
-							stateClass.call(s2),
-							not(outgoingTransition.call(s1, Variable.of())),
-							not(outgoingTransition.call(s2, Variable.of())),
-							s1.notEquivalent(s2)
+							not(outgoingTransition.call(s1, Variable.of()))
 					)
-					.action((t1, t2) -> List.of(
+					.action((s2, t1, t2) -> List.of(
+							new CreateNewActionLiteral(s2),
+							PartialActionLiterals.modify(stateClass, TRUE, s2),
 							new CreateNewActionLiteral(t1),
 							PartialActionLiterals.modify(transitionClass, TRUE, t1),
 							PartialActionLiterals.modify(outgoingTransition, TRUE, s1, t1),
@@ -195,7 +211,7 @@ public class StatechartMeasurement extends MeasurementBase {
 		this.size = size;
 
 		if (visualize) {
-			visualizationOutputPath = "output_visualization/statechart_" + size;
+			visualizationOutputPath = "output_visualization/statechart_abstraction_test" + size;
 		}
 
 		var filenameScenario = scenario.toString().toLowerCase();
@@ -206,26 +222,12 @@ public class StatechartMeasurement extends MeasurementBase {
 		};
 		var filenameAbstraction = abstraction.toString().toLowerCase();
 		filenameAbstraction = switch (filenameAbstraction) {
-			case "concrete" -> "";
+			case "concrete" -> "-concrete";
 			case "abstract" -> "-abstract";
 			default -> filenameScenario;
 		};
 		fileNamePrefix = fileNamePrefix + filenameScenario + filenameAbstraction + "-" + size + "-";
 		System.out.println(fileNamePrefix);
-
-		hasLoop = Query.of("hasLoop", (builder, s, t) -> builder
-				.clause(
-						stateClass.call(s),
-						transitionClass.call(t),
-						outgoingTransition.call(s, t),
-						incomingTransition.call(s, t)
-				));
-
-		noOutgoing = Query.of("noOutgoing", (builder, s) -> builder
-				.clause(
-						stateClass.call(s),
-						not(outgoingTransition.call(s, Variable.of()))
-				));
 
 		classMaps.put(StateClassName, stateClassSet);
 		classMaps.put(TransitionClassName, transitionClassSet);
@@ -251,11 +253,11 @@ public class StatechartMeasurement extends MeasurementBase {
 
 		var reasoningBuilder = storeBuilder.getAdapter(ReasoningBuilder.class);
 
-		hasLoopLifted = reasoningBuilder.lift(Modality.MUST, Concreteness.PARTIAL, hasLoop);
-		noOutgoingLifted = reasoningBuilder.lift(Modality.MUST, Concreteness.PARTIAL, noOutgoing);
-
-		queries.add(hasLoopLifted);
-		queries.add(noOutgoingLifted);
+//		hasLoopLifted = reasoningBuilder.lift(Modality.MUST, Concreteness.PARTIAL, hasLoop);
+//		noOutgoingLifted = reasoningBuilder.lift(Modality.MUST, Concreteness.PARTIAL, noOutgoing);
+//
+//		queries.add(hasLoopLifted);
+//		queries.add(noOutgoingLifted);
 
 		switch (scenario) {
 		case QUERY -> {
@@ -274,6 +276,7 @@ public class StatechartMeasurement extends MeasurementBase {
 							stateTransition.rule().getPrecondition(),
 							List.of(transitionClass, stateClass, stateClass), Set.of(), true, UNKNOWN));
 			fireOneTransitionRules.add(stateTransition.rule().getName());
+			symbolNamesToIgnoreForSize.add(stateTransitionPreconditionPartialRelation.name());
 		}
 		case INJECT -> {
 			storeBuilder = storeBuilder
@@ -291,6 +294,8 @@ public class StatechartMeasurement extends MeasurementBase {
 			;
 			fireOneTransitionRules.add(injectLoop.rule().getName());
 			fireAllTransitionRules.add(injectNoOutgoing.rule().getName());
+			symbolNamesToIgnoreForSize.add(injectLoopPreconditionPartialRelation.name());
+			symbolNamesToIgnoreForSize.add(injectNoOutgoingPreconditionPartialRelation.name());
 		}
 		case REPAIR -> {
 			storeBuilder = storeBuilder
@@ -309,11 +314,21 @@ public class StatechartMeasurement extends MeasurementBase {
 			;
 			fireOneTransitionRules.add(repairLoop.rule().getName());
 			fireOneTransitionRules.add(repairNoOutgoing.rule().getName());
+			symbolNamesToIgnoreForSize.add(repairLoopPreconditionPartialRelation.name());
+			symbolNamesToIgnoreForSize.add(repairNoOutgoingPreconditionPartialRelation.name());
 		}
 		default -> throw new IllegalArgumentException("Invalid scenario for this measurement: " + scenario);
 		}
+//
+		String pathToCsvFolder = "input/models/statechart_abstraction_test";
 
-		String pathToCsvFolder = "input/models/statechart_fast";
+//		for (var fileName : inputFiles) {
+//			var csvFile = new File(fileName);
+//			if (!(csvFile.getName().startsWith(fileNamePrefix) && classMaps.keySet().stream().anyMatch(csvFile.getName()::contains))) {
+//				continue;
+//			}
+
+		System.out.println(new File(pathToCsvFolder).listFiles());
 
 		for (var csvFile :
 				Objects.requireNonNull(new File(pathToCsvFolder).listFiles((dir, name) -> name.startsWith(fileNamePrefix) &&
@@ -332,11 +347,17 @@ public class StatechartMeasurement extends MeasurementBase {
 				e.printStackTrace();
 			}
 		}
+//		for (var fileName : inputFiles) {
+//			var csvFile = new File(fileName);
+//			if (!(csvFile.getName().startsWith(fileNamePrefix) && relationMaps.keySet().stream().anyMatch(csvFile.getName()::contains))) {
+//				continue;
+//			}
 		for (var csvFile :
 				Objects.requireNonNull(new File(pathToCsvFolder).listFiles((dir, name) -> name.startsWith(fileNamePrefix) &&
 						name.endsWith(".csv") && relationMaps.keySet().stream().anyMatch(name::contains)))) {
 			String relationName = csvFile.getName().replace(fileNamePrefix, "").replace(".csv", "");
 			var inputMap = relationMaps.get(relationName);
+			System.out.println("Loading relation: " + relationName + " from file: " + csvFile.getName());
 			try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(csvFile))) {
 				String line;
 				while ((line = br.readLine()) != null) {
@@ -348,15 +369,38 @@ public class StatechartMeasurement extends MeasurementBase {
 				e.printStackTrace();
 			}
 		}
+
+		var csvFile = new File(pathToCsvFolder, fileNamePrefix + existsName + ".csv");
+		var inputMap = existsSet;
+		System.out.println("Loading relation: exists from file: " + csvFile.getName());
+		try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(csvFile))) {
+			String line;
+			while ((line = br.readLine()) != null) {
+				String[] values = line.split(",");
+				inputMap.put(Tuple.of(Integer.parseInt(values[0])), TruthValue.valueOf(values[1].toUpperCase()));
+			}
+		} catch (java.io.IOException e) {
+			e.printStackTrace();
+		}
+
+
 		activeSet.put(Tuple.of(0), TRUE); // set the initial state as active
 
 		var nodeCount = classMaps.values().stream().flatMap(map -> map.keySet().stream())
 				.mapToInt(t -> t.get(0)).max().orElse(0) + 1;
 		System.out.println(nodeCount);
 		modelSeedBuilder = ModelSeed.builder(nodeCount)
-				.seed(MultiObjectTranslator.COUNT_SYMBOL, builder -> builder
-						.reducedValue(CardinalityIntervals.ONE)
-				)
+				.seed(MultiObjectTranslator.COUNT_SYMBOL, builder -> {
+					for (var valueEntry : existsSet.entrySet()) {
+						switch (valueEntry.getValue()) {
+							case TRUE -> builder.put(valueEntry.getKey(), CardinalityIntervals.ONE);
+							case FALSE -> builder.put(valueEntry.getKey(), CardinalityIntervals.NONE);
+							case UNKNOWN -> builder.put(valueEntry.getKey(), CardinalityIntervals.SET);
+							case ERROR -> builder.put(valueEntry.getKey(), CardinalityIntervals.ERROR);
+						}
+					}
+					builder.reducedValue(CardinalityIntervals.ONE);
+				})
 				.seed(ContainmentHierarchyTranslator.CONTAINED_SYMBOL, builder ->
 						builder.reducedValue(UNKNOWN))
 				.seed(ContainmentHierarchyTranslator.CONTAINER_SYMBOL, builder ->
