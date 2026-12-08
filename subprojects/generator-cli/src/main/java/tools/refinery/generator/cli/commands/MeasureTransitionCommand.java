@@ -10,10 +10,7 @@ import com.beust.jcommander.Parameters;
 import com.google.inject.Injector;
 import tools.refinery.generator.cli.RefineryCli;
 import tools.refinery.language.ProblemStandaloneSetup;
-import tools.refinery.measurement.Abstraction;
-import tools.refinery.measurement.MeasurementCase;
-import tools.refinery.measurement.MeasurementDomain;
-import tools.refinery.measurement.MeasurementScenario;
+import tools.refinery.measurement.*;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -29,7 +26,7 @@ import java.util.concurrent.TimeUnit;
 
 @Parameters(commandDescription = "Measure the generation of a model from a partial model")
 public class MeasureTransitionCommand implements Command {
-	String VERSION = "v2026-12-08-13-48";
+	String VERSION = "v2026-12-08-14-34";
 
 	DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
 
@@ -156,7 +153,8 @@ public class MeasureTransitionCommand implements Command {
 		var warmupIteration = 0;
 		while (System.currentTimeMillis() - warmupStart < TimeUnit.SECONDS.toMillis(warmupTime) || warmupIteration < 5) {
 
-			var warmupConfig = new RunConfiguration(domain, scenario, abstraction, 2, 100, 1);
+			var warmupSize = domain == MeasurementDomain.STATECHART ? 20 : 2;
+			var warmupConfig = new RunConfiguration(domain, scenario, abstraction, warmupSize, 100, 1);
 			var result = runMeasurement(warmupConfig, warmupIteration++);
 			warmupResults.add(result);
 			printInitializationToCsv(warmupIteration, result, MeasurementType.WARMUP, csvPathInitializationWarmup);
@@ -194,9 +192,9 @@ public class MeasureTransitionCommand implements Command {
 		MeasurementCase measurement;
 		switch (config.domain()) {
 			case STATECHART -> measurement =
-					injector.getInstance(tools.refinery.measurement.StatechartMeasurement.class);
+					injector.getInstance(StatechartMeasurement.class);
 			case TRAINBENCHMARK -> measurement =
-					injector.getInstance(tools.refinery.measurement.TrainBenchmarkMeasurement.class);
+					injector.getInstance(TrainBenchmarkMeasurement.class);
 			default -> throw new IllegalArgumentException("Unknown domain: " + config.domain());
 		}
 		// Load the model
@@ -205,14 +203,8 @@ public class MeasureTransitionCommand implements Command {
 		var loadingEndTime = System.nanoTime();
 		var loadingTime = loadingEndTime - loadingStartTime;
 
-		// Check the queries
-		measurement.check();
-
 		// Run the transformation + recheck loop
-		var runStartTime = System.nanoTime();
 		measurement.transformAndRecheck(config.steps());
-		var runEndTime = System.nanoTime();
-		var totalRunTime = runEndTime - runStartTime;
 
 		measurement.finish();
 
