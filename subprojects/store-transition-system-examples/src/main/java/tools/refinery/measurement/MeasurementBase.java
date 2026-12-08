@@ -3,7 +3,6 @@ package tools.refinery.measurement;
 import tools.refinery.logic.dnf.RelationalQuery;
 import tools.refinery.store.dse.propagation.PropagationAdapter;
 import tools.refinery.store.dse.transition.DesignSpaceExplorationAdapter;
-import tools.refinery.store.dse.transition.statespace.ActivationStore;
 import tools.refinery.store.map.Version;
 import tools.refinery.store.model.Model;
 import tools.refinery.store.model.ModelStore;
@@ -13,9 +12,9 @@ import tools.refinery.store.query.ModelQueryBuilder;
 import tools.refinery.store.query.resultset.ResultSet;
 import tools.refinery.store.reasoning.ReasoningStoreAdapter;
 import tools.refinery.store.reasoning.seed.ModelSeed;
+import tools.refinery.store.representation.Symbol;
 import tools.refinery.store.statecoding.StateCoderAdapter;
 import tools.refinery.store.transition.system.TransitionSystemAdapter;
-import tools.refinery.store.transition.system.statespace.Transition;
 import tools.refinery.store.transition.system.strategy.TransitionSystemStoreManager;
 import tools.refinery.store.dse.transition.statespace.StateSpaceStore;
 import tools.refinery.store.tuple.Tuple;
@@ -40,11 +39,12 @@ public abstract class MeasurementBase implements MeasurementCase {
 	protected List<String> fireOneTransitionRules = new ArrayList<>();
 	protected List<String> fireAllTransitionRules = new ArrayList<>();
 
+	protected int tupleSize;
 	protected Map<RelationalQuery, List<Long>> queryTimes = new HashMap<>();
 	protected Map<RelationalQuery, List<Integer>> queryMatches = new HashMap<>();
-	protected Map<Transition, List<Long>> transitionTimes = new HashMap<>();
-	protected Map<Transition, List<Long>> propagationTimes = new HashMap<>();
-	protected Map<Transition, List<Long>> flushTimes = new HashMap<>();
+	protected List<MeasuredTransitionRule.TransitionStats> transitionStats = new ArrayList<>();
+
+	protected Set<String> symbolNamesToIgnoreForSize = new HashSet<>();
 
     protected ModelStore store;
 	protected ModelQueryBuilder modelQueryBuilder;
@@ -104,9 +104,6 @@ public abstract class MeasurementBase implements MeasurementCase {
 				transitionType = TransitionType.FIRE_ONE;
 			}
 			measuredTransitionRules.put(transition.toString(), new MeasuredTransitionRule(transition, transitionType));
-			transitionTimes.put(transition, new ArrayList<>());
-			propagationTimes.put(transition, new ArrayList<>());
-			flushTimes.put(transition, new ArrayList<>());
 		}
 		if (visualize) {
 			stateSpaceStore.addState(currentVersion, stateCoderAdapter.calculateModelCode(), false, false);
@@ -115,8 +112,10 @@ public abstract class MeasurementBase implements MeasurementCase {
 
 	public void transformAndRecheck(int steps) {
 		for (int step = 0; step < steps; step++) {
+			System.out.println("Step " + (step + 1) + " of " + steps);
 			for (int i = 0; i < measuredTransitionRules.size(); i++) {
-			var transition = measuredTransitionRules.values().stream().toList().get(i);
+				var prevVersion = currentVersion;
+				var transition = measuredTransitionRules.values().stream().toList().get(i);
 				var activationCursor = transition.transition().getAllActivationsAsResultSet().getAll();
 				List<Activation> activationList = new ArrayList<>();
 				var tupleIndex = 0;
@@ -130,30 +129,34 @@ public abstract class MeasurementBase implements MeasurementCase {
 					tupleIndex++;
 				}
 				if (activationList.isEmpty()) {
-					System.out.println("No more activations available for transition: " + transition.transition());
 					continue;
 				}
 				var randomActivation = activationList.get((random.nextInt(activationList.size())));
-				fireTransition(randomActivation);
+
+				var modelSize = getTupleSize();
+				var activationCountBefore = getActivationCount();
+				var transitionTimes = fireTransition(randomActivation);
+				var activationCountAfter = getActivationCount();
+				var changeSize = getDiffSize(prevVersion, currentVersion);
+				transitionStats.add(new MeasuredTransitionRule.TransitionStats(randomActivation, transitionTimes,
+						modelSize, activationCountBefore, activationCountAfter, changeSize));
 			}
-			check();
+//			check();
 		}
 	}
 
     /**
      * Run a number of random exploration steps using the transition system activations.
      */
-	// TODO: handle transitions, where multiple rules must be fired. E.g. in the Train Benchmark,
-	//  'injectSwitchMonitored'  requires deleting all edges of 'switch' to sensors.
     public void run(int steps) {
 		if (visualize) {
 			stateSpaceStore.addState(currentVersion, stateCoderAdapter.calculateModelCode(), false, false);
 		}
         for (int i = 0; i < steps; i++) {
+			var prevVersion = currentVersion;
 			List<Activation> activations = getActivations();
 			if (activations.isEmpty()) {
 				System.out.println("No more activations available, stopping exploration.");
-//				return MeasurementResult.NO_MORE_TRANSITIONS;
 			}
 			var repairActivations =
 					activations.stream().filter(a -> a.transition().toString().contains("repair")).toList();
@@ -162,9 +165,15 @@ public abstract class MeasurementBase implements MeasurementCase {
 				activations = repairActivations;
 			}
             var randomActivation = activations.get((random.nextInt(activations.size())));
-            fireTransition(randomActivation);
+
+			var modelSize = getTupleSize();
+			var activationCountBefore = getActivationCount();
+			var transitionTimes = fireTransition(randomActivation);
+			var activationCountAfter = getActivationCount();
+			var changeSize = getDiffSize(prevVersion, currentVersion);
+			transitionStats.add(new MeasuredTransitionRule.TransitionStats(randomActivation, transitionTimes,
+					modelSize, activationCountBefore, activationCountAfter, changeSize));
         }
-//		return MeasurementResult.MAX_STEPS_REACHED;
     }
 
     /**
@@ -176,26 +185,6 @@ public abstract class MeasurementBase implements MeasurementCase {
             modelVisualizerAdapter.visualize(stateSpaceStore, renderTransitionsToAlreadyVisitedStates());
         }
         model.close();
-//		for (var query : queryTimes.keySet()) {
-//			System.out.println("Query: " + query);
-//			var times = queryTimes.get(query);
-//			var matches = queryMatches.get(query);
-//			for (int i = 0; i < times.size(); i++) {
-//				System.out.println("Step " + i + ": Time: " + times.get(i) + " ns, Matches: " + matches.get(i));
-//			}
-//		}
-//		for (var transition : tsAdapter.getTransitions()) {
-//			System.out.println("Transition: " + transition);
-//
-//			var times = transitionTimes.get(transition);
-//			System.out.println("Average transition time (" + times.size() + " runs):" + times.stream().mapToDouble(a -> a).average().orElse(0.0) / 1000000.0 + " ms");
-//
-//			var propagations = propagationTimes.get(transition);
-//			System.out.println("Average propagation time (" + propagations.size() + " runs):" + propagations.stream().mapToDouble(a -> a).average().orElse(0.0) / 1000000.0 + " ms");
-//
-//			var flushes = flushTimes.get(transition);
-//			System.out.println("Average flush time (" + flushes.size() + " runs):" + flushes.stream().mapToDouble(a -> a).average().orElse(0.0) / 1000000.0 + " ms");
-//		}
     }
 
     /**
@@ -209,7 +198,7 @@ public abstract class MeasurementBase implements MeasurementCase {
     /**
      * Fire a single activation
      */
-    protected void fireTransition(Activation activation) {
+    protected MeasuredTransitionRule.TransitionTimes fireTransition(Activation activation) {
         Version lastVersion = null;
         if (visualize) {
             lastVersion = this.currentVersion;
@@ -217,25 +206,23 @@ public abstract class MeasurementBase implements MeasurementCase {
 		var transitionStartTime = System.nanoTime();
         var result = activation.fire();
 		var transitionEndTime = System.nanoTime();
-		transitionTimes.get(activation.transition().transition()).add(transitionEndTime - transitionStartTime);
 		if (!result) {
 			System.out.println("Activation failed to fire: " + activation);
-			return;
+			return null;
 		}
 		var propagationStartTime = System.nanoTime();
         propagationAdapter.propagate();
 		var propagationEndTime = System.nanoTime();
-		propagationTimes.get(activation.transition().transition()).add(propagationEndTime - propagationStartTime);
+		this.currentVersion = model.commit();
 		if (visualize) {
-			this.currentVersion = model.commit();
 			stateSpaceStore.addState(currentVersion, stateCoderAdapter.calculateModelCode(), false, false);
 			stateSpaceStore.addTransition(lastVersion, this.currentVersion, activation.transition().transition().toString(), activation.tuple());
 		}
-		// TODO: This should be measured either in the transition time or in the recheck phase.
 		var flushStartTime = System.nanoTime();
         queryEngine.flushChanges();
 		var flushEndTime = System.nanoTime();
-		flushTimes.get(activation.transition().transition()).add(flushEndTime - flushStartTime);
+		return new MeasuredTransitionRule.TransitionTimes(transitionEndTime - transitionStartTime,
+				propagationEndTime - propagationStartTime, flushEndTime - flushStartTime);
     }
 
     /**
@@ -272,10 +259,56 @@ public abstract class MeasurementBase implements MeasurementCase {
 		return resultSet;
 	}
 
+	public int getDiffSize(Version v1, Version v2) {
+		var diffCursor = model.getStore().getDiffCursor(v1, v2, true);
+		var diffSize = 0;
+		for (var symbol : model.getStore().getSymbols()) {
+			if (symbolNamesToIgnoreForSize.contains(symbol.name())) {
+				continue;
+			}
+			var typedSymbol = (Symbol<?>) symbol;
+			var resultSet = diffCursor.getCursor(typedSymbol);
+			while (resultSet.move()) {
+				diffSize++;
+			}
+		}
+		return diffSize;
+	}
+
+	public int getActivationCount() {
+		return tsAdapter.getTransitions().stream()
+				.mapToInt(t -> t.getAllActivationsAsResultSet().size())
+				.sum();
+	}
+
+	public void printActivationCounts() {
+		for (var transition : tsAdapter.getTransitions()) {
+			var activationCount = transition.getAllActivationsAsResultSet().size();
+			System.out.println("Transition: " + transition + ", Activation count: " + activationCount);
+		}
+	}
+
     /**
      * Subclasses control the boolean parameter passed to the model visualizer when finishing.
      */
     protected abstract boolean renderTransitionsToAlreadyVisitedStates();
+
+	public int getTupleSize() {
+		// get interpretations for each symbol and sum their sizes
+		tupleSize = 0;
+		for (var symbol : model.getStore().getSymbols()) {
+			if (symbolNamesToIgnoreForSize.contains(symbol.name())) {
+				continue;
+			}
+			var typedSymbol = (Symbol<?>) symbol;
+			var interpretation = model.getInterpretation(typedSymbol);
+			var cursor = interpretation.getAll();
+			while (cursor.move()) {
+				tupleSize++;
+			}
+		}
+		return tupleSize;
+	}
 
 	public Map<RelationalQuery, List<Long>> getQueryTimes() {
 		return queryTimes;
@@ -285,16 +318,8 @@ public abstract class MeasurementBase implements MeasurementCase {
 		return queryMatches;
 	}
 
-	public Map<Transition, List<Long>> getTransitionTimes() {
-		return transitionTimes;
-	}
-
-	public Map<Transition, List<Long>> getPropagationTimes() {
-		return propagationTimes;
-	}
-
-	public Map<Transition, List<Long>> getFlushTimes() {
-		return flushTimes;
+	public List<MeasuredTransitionRule.TransitionStats> getTransitionStats() {
+		return transitionStats;
 	}
 }
 

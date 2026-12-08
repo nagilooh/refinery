@@ -8,9 +8,7 @@ package tools.refinery.generator.cli.commands;
 import com.beust.jcommander.Parameter;
 import com.beust.jcommander.Parameters;
 import com.google.inject.Injector;
-import tools.refinery.generator.GeneratorResult;
 import tools.refinery.generator.cli.RefineryCli;
-import tools.refinery.generator.cli.utils.CliUtils;
 import tools.refinery.language.ProblemStandaloneSetup;
 import tools.refinery.measurement.Abstraction;
 import tools.refinery.measurement.MeasurementCase;
@@ -31,9 +29,10 @@ import java.util.concurrent.TimeUnit;
 
 @Parameters(commandDescription = "Measure the generation of a model from a partial model")
 public class MeasureTransitionCommand implements Command {
+	String VERSION = "v2026-12-08-13-48";
+
 	DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
 
-	private String inputPath;
 	private int runs = 1;
 	private int warmupTime = 5;
 	private int steps = 1;
@@ -46,20 +45,35 @@ public class MeasureTransitionCommand implements Command {
 
 	private Injector injector;
 
-	private List<String> header = new ArrayList<>(Arrays.asList(
+	private final List<String> initializationHeader = new ArrayList<>(Arrays.asList(
 			"timestamp",
 			"measurement-type",
 			"domain",
 			"scenario",
+			"abstraction",
 			"size",
 			"steps",
 			"iteration",
-			"initializationTime",
-			"queryTimes(avg)",
-			"queryMatches(avg)",
-			"transitionTimes(avg)",
-			"propagationTimes(avg)",
-			"flushTimes(avg)"
+			"initializationTime"
+	));
+
+	private final List<String> transitionsHeader = new ArrayList<>(Arrays.asList(
+			"timestamp",
+			"measurement-type",
+			"domain",
+			"scenario",
+			"abstraction",
+			"size",
+			"steps",
+			"iteration",
+			"transitionName",
+			"modelSize",
+			"activationCountBefore",
+			"activationCountAfter",
+			"changeSize",
+			"transitionTime",
+			"propagationTime",
+			"flushTime"
 	));
 
 
@@ -88,7 +102,7 @@ public class MeasureTransitionCommand implements Command {
 		this.scenario = MeasurementScenario.valueOf(scenario.toUpperCase());
 	}
 
-	@Parameter(names = {"-abstractions", "-a"}, description = "The measurement abstraction")
+	@Parameter(names = {"-abstraction", "-a"}, description = "The measurement abstraction")
 	public void setAbstraction(String abstraction) {
 		this.abstraction = Abstraction.valueOf(abstraction.toUpperCase());
 	}
@@ -113,34 +127,64 @@ public class MeasureTransitionCommand implements Command {
 		var warmupResults = new ArrayList<MeasurementResult>();
 		var measurementResults = new ArrayList<MeasurementResult>();
 
-		String csvPathWarmup = outputFolder + "/measurement_warmup_" + timestamp + ".csv";
-		String csvPath = outputFolder + "/measurement_" + timestamp + ".csv";
+		String csvPathInitializationWarmup = outputFolder + "/measurement_warmup_" + VERSION + "_" + timestamp +
+				"_init.csv";
+		String csvPathInitialization = outputFolder + "/measurement_" + VERSION + "_" + timestamp + "_init.csv";
+		String csvPathTransitionsWarmup = outputFolder + "/measurement_warmup_" + VERSION + "_" + timestamp +
+				"_transitions.csv";
+		String csvPathTransitions = outputFolder + "/measurement_" + VERSION + "_" + timestamp + "_transitions.csv";
 
 		Files.createDirectories(Paths.get(outputFolder));
 
-		if (csvPathWarmup != null && !(new File(csvPathWarmup).exists() && new File(csvPathWarmup).length() > 0)) {
-			printHeaderToCsv(header, csvPathWarmup);
+		if (csvPathInitializationWarmup != null && !(new File(csvPathInitializationWarmup).exists() && new File(csvPathInitializationWarmup).length() > 0)) {
+			printHeaderToCsv(initializationHeader, csvPathInitializationWarmup);
 		}
 
-		if (csvPath != null && !(new File(csvPath).exists() && new File(csvPath).length() > 0)) {
-			printHeaderToCsv(header, csvPath);
+		if (csvPathInitialization != null && !(new File(csvPathInitialization).exists() && new File(csvPathInitialization).length() > 0)) {
+			printHeaderToCsv(initializationHeader, csvPathInitialization);
+		}
+
+		if (csvPathTransitionsWarmup != null && !(new File(csvPathTransitionsWarmup).exists() && new File(csvPathTransitionsWarmup).length() > 0)) {
+			printHeaderToCsv(transitionsHeader, csvPathTransitionsWarmup);
+		}
+
+		if (csvPathTransitions != null && !(new File(csvPathTransitions).exists() && new File(csvPathTransitions).length() > 0)) {
+			printHeaderToCsv(transitionsHeader, csvPathTransitions);
 		}
 
 		var warmupStart = System.currentTimeMillis();
 		var warmupIteration = 0;
 		while (System.currentTimeMillis() - warmupStart < TimeUnit.SECONDS.toMillis(warmupTime) || warmupIteration < 5) {
-			var warmupConfig = new RunConfiguration(domain, scenario,abstraction, size, 1000, 1);
+
+			var warmupConfig = new RunConfiguration(domain, scenario, abstraction, 2, 100, 1);
 			var result = runMeasurement(warmupConfig, warmupIteration++);
 			warmupResults.add(result);
-			printToCsv(warmupIteration, result, MeasurementType.WARMUP, csvPathWarmup);
-			printToConsole(warmupIteration, result, MeasurementType.WARMUP);
+			printInitializationToCsv(warmupIteration, result, MeasurementType.WARMUP, csvPathInitializationWarmup);
+			printInitializationToConsole(warmupIteration, result, MeasurementType.WARMUP);
+			printTransitionsToCsv(warmupIteration, result, MeasurementType.WARMUP, csvPathTransitionsWarmup);
+			printTransitionsToConsole(warmupIteration, result, MeasurementType.WARMUP);
 
+			System.gc();
+			try {
+				Thread.sleep(2000);
+			} catch (InterruptedException e) {
+				throw new RuntimeException(e);
+			}
 		}
 		for (int i = 0; i < config.runs(); i++) {
 			var result = runMeasurement(config, i);
 			measurementResults.add(result);
-			printToCsv(i, result, MeasurementType.MEASUREMENT, csvPath);
-			printToConsole(i, result, MeasurementType.MEASUREMENT);
+			printInitializationToCsv(i, result, MeasurementType.MEASUREMENT, csvPathInitialization);
+			printInitializationToConsole(i, result, MeasurementType.MEASUREMENT);
+			printTransitionsToCsv(i, result, MeasurementType.MEASUREMENT, csvPathTransitions);
+			printTransitionsToConsole(i, result, MeasurementType.MEASUREMENT);
+
+			System.gc();
+			try {
+				Thread.sleep(2000);
+			} catch (InterruptedException e) {
+				throw new RuntimeException(e);
+			}
 		}
 		return RefineryCli.EXIT_SUCCESS;
 	}
@@ -151,7 +195,7 @@ public class MeasureTransitionCommand implements Command {
 		switch (config.domain()) {
 			case STATECHART -> measurement =
 					injector.getInstance(tools.refinery.measurement.StatechartMeasurement.class);
-			case TRAIN_BENCHMARK -> measurement =
+			case TRAINBENCHMARK -> measurement =
 					injector.getInstance(tools.refinery.measurement.TrainBenchmarkMeasurement.class);
 			default -> throw new IllegalArgumentException("Unknown domain: " + config.domain());
 		}
@@ -176,11 +220,7 @@ public class MeasureTransitionCommand implements Command {
 				timestamp,
 				config,
 				loadingTime,
-				measurement.getQueryTimes(),
-				measurement.getQueryMatches(),
-				measurement.getTransitionTimes(),
-				measurement.getPropagationTimes(),
-				measurement.getFlushTimes());
+				measurement.getTransitionStats());
 	}
 
 	private void printHeaderToCsv(List<String> header, String csvPath) throws IOException {
@@ -191,35 +231,70 @@ public class MeasureTransitionCommand implements Command {
 		}
 	}
 
-	private void printToCsv(int iteration, MeasurementResult result, MeasurementType measurementType, String csvPath) throws IOException {
+	private void printInitializationToCsv(int iteration, MeasurementResult result, MeasurementType measurementType, String csvPath) throws IOException {
 		File csvOutputFile = new File(csvPath);
 		try (FileWriter fw = new FileWriter(csvOutputFile, true)) {
-			fw.write(resultToString(iteration, result, measurementType));
+			fw.write(initializationResultToString(iteration, result, measurementType));
 			fw.write("\n");
 		}
 	}
 
-	private void printToConsole(int iteration, MeasurementResult result, MeasurementType measurementType) {
-		System.out.println(resultToString(iteration, result, measurementType));
+	private void printTransitionsToCsv(int iteration, MeasurementResult result, MeasurementType measurementType, String csvPath) throws IOException {
+		File csvOutputFile = new File(csvPath);
+		try (FileWriter fw = new FileWriter(csvOutputFile, true)) {
+			fw.write(transitionsResultToString(iteration, result, measurementType));
+			fw.write("\n");
+		}
 	}
 
-	private String resultToString(int iteration, MeasurementResult result, MeasurementType measurementType) {
+	private void printInitializationToConsole(int iteration, MeasurementResult result,
+											  MeasurementType measurementType) {
+		System.out.println(initializationResultToString(iteration, result, measurementType));
+	}
+
+	private void printTransitionsToConsole(int iteration, MeasurementResult result, MeasurementType measurementType) {
+		System.out.println(transitionsResultToString(iteration, result, measurementType));
+	}
+
+	private String initializationResultToString(int iteration, MeasurementResult result,
+											  MeasurementType measurementType) {
 		var config = result.config();
-			return String.join(",",
-					result.timestamp(),
-					measurementType.name(),
-					config.domain().name(),
-					config.scenario().name(),
-					String.valueOf(config.size()),
-					String.valueOf(config.steps()),
-					String.valueOf(iteration),
-					String.valueOf(result.initializationTime()),
-					String.valueOf(result.queryTimes().values().stream().flatMap(List::stream).mapToLong(Long::longValue).average().orElse(0)),
-					String.valueOf(result.queryMatches().values().stream().flatMap(List::stream).mapToInt(Integer::intValue).average().orElse(0)),
-					String.valueOf(result.transitionTimes().values().stream().flatMap(List::stream).mapToLong(Long::longValue).average().orElse(0)),
-					String.valueOf(result.propagationTimes().values().stream().flatMap(List::stream).mapToLong(Long::longValue).average().orElse(0)),
-					String.valueOf(result.flushTimes().values().stream().flatMap(List::stream).mapToLong(Long::longValue).average().orElse(0))
-			);
-		}
+
+		return  String.join(",",
+						result.timestamp(),
+						measurementType.name(),
+						config.domain().name(),
+						config.scenario().name(),
+						config.abstraction().name(),
+						String.valueOf(config.size()),
+						String.valueOf(config.steps()),
+						String.valueOf(iteration),
+						String.valueOf(result.initializationTime())
+				);
+	}
+
+	private String transitionsResultToString(int iteration, MeasurementResult result, MeasurementType measurementType) {
+		var config = result.config();
+
+		return String.join("\n",
+				result.transitionStats().stream().map(stats -> String.join(",",
+						result.timestamp(),
+						measurementType.name(),
+						config.domain().name(),
+						config.scenario().name(),
+						config.abstraction().name(),
+						String.valueOf(config.size()),
+						String.valueOf(config.steps()),
+						String.valueOf(iteration),
+						stats.activation().transition().transition().toString(),
+						String.valueOf(stats.modelSize()),
+						String.valueOf(stats.activationCountBefore()),
+						String.valueOf(stats.activationCountAfter()),
+						String.valueOf(stats.changeSize()),
+						String.valueOf(stats.transitionTimes().transitionTime()),
+						String.valueOf(stats.transitionTimes().propagationTime()),
+						String.valueOf(stats.transitionTimes().flushTime())
+				)).toList());
+	}
 }
 

@@ -15,6 +15,13 @@ public interface VersionedMapStore<K, V> {
 
 	DiffCursor<K,V> getDiffCursor(Version fromState, Version toState);
 
+	default DiffCursor<K, V> getDiffCursor(Version fromState, Version toState, boolean consolidate) {
+		if (!consolidate) {
+			return getDiffCursor(fromState, toState);
+		}
+		return new ConsolidatedDiffCursor<>(getDiffCursor(fromState, toState));
+	}
+
 	static <K,V> VersionedMapStoreFactoryBuilder<K,V> builder() {
 		return new VersionedMapStoreFactoryBuilderImpl<>();
 	}

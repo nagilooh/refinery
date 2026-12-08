@@ -116,4 +116,9 @@ public class VersionedMapStoreStateImpl<K, V> implements VersionedMapStore<K, V>
 		InOrderMapCursor<K, V> cursor2 = new InOrderMapCursor<>(map2);
 		return new MapDiffCursor<>(this.defaultValue, cursor1, cursor2);
 	}
+
+	@Override
+	public DiffCursor<K, V> getDiffCursor(Version fromState, Version toState, boolean consolidate) {
+		return getDiffCursor(fromState, toState);
+	}
 }

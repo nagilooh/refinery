@@ -1,34 +1,18 @@
 package tools.refinery.measurement;
 
-import tools.refinery.logic.dnf.Query;
-import tools.refinery.logic.dnf.QueryBuilder;
-import tools.refinery.logic.dnf.RelationalQuery;
-import tools.refinery.logic.term.NodeVariable;
-import tools.refinery.logic.term.Variable;
-import tools.refinery.logic.term.abstractdomain.AbstractDomainTerms;
 import tools.refinery.logic.term.cardinalityinterval.CardinalityIntervals;
 import tools.refinery.logic.term.intinterval.IntInterval;
 import tools.refinery.logic.term.intinterval.IntIntervalDomain;
-import tools.refinery.logic.term.intinterval.IntIntervalTerms;
 import tools.refinery.logic.term.truthvalue.TruthValue;
 import tools.refinery.store.dse.modification.ModificationAdapter;
 import tools.refinery.store.dse.propagation.PropagationAdapter;
 import tools.refinery.store.dse.transition.DesignSpaceExplorationAdapter;
 import tools.refinery.store.dse.transition.Rule;
-import tools.refinery.store.dse.transition.RuleBuilder;
-import tools.refinery.store.dse.transition.objectives.Criterion;
-import tools.refinery.store.dse.transition.statespace.ActivationStore;
-import tools.refinery.store.map.Version;
-import tools.refinery.store.query.ModelQueryAdapter;
 import tools.refinery.store.query.interpreter.QueryInterpreterAdapter;
 import tools.refinery.store.reasoning.ReasoningAdapter;
-import tools.refinery.store.reasoning.ReasoningBuilder;
-import tools.refinery.store.reasoning.actions.CleanupActionLiteral;
-import tools.refinery.store.reasoning.actions.CreateNewActionLiteral;
 import tools.refinery.store.reasoning.actions.PartialActionLiterals;
 import tools.refinery.store.reasoning.interpretation.PartialNeighborhoodCalculator;
 import tools.refinery.store.reasoning.literal.Concreteness;
-import tools.refinery.store.reasoning.literal.Modality;
 import tools.refinery.store.reasoning.representation.PartialFunction;
 import tools.refinery.store.reasoning.representation.PartialRelation;
 import tools.refinery.store.reasoning.representation.PartialSymbol;
@@ -52,10 +36,7 @@ import java.math.BigInteger;
 import java.util.*;
 import java.util.stream.IntStream;
 
-import static tools.refinery.logic.literal.Literals.not;
 import static tools.refinery.logic.term.truthvalue.TruthValue.*;
-import static tools.refinery.store.reasoning.literal.PartialLiterals.must;
-import static tools.refinery.store.reasoning.literal.PartialLiterals.partialCheck;
 
 public class TrainBenchmarkAbstractModelCreator extends MeasurementBase {
 
@@ -368,6 +349,25 @@ public class TrainBenchmarkAbstractModelCreator extends MeasurementBase {
 							PartialActionLiterals.modify(position, UNKNOWN, swP, p2)
 					)));
 
+	PartialRelation abstractMonitoredByPreconditionPartialRelation = new PartialRelation(
+			"abstractMonitoredBy_precondition",	3);
+	TransitionRule abstractMonitoredBy = new TransitionRule(abstractMonitoredByPreconditionPartialRelation,
+			Rule.of("abstractMonitoredBy", (builder, sw, sensor1, sensor2) -> builder
+					.clause(segment -> List.of(
+							sensorClass.call(sensor1),
+							sensorClass.call(sensor2),
+							switchClass.call(sw),
+							segmentClass.call(segment),
+							sensor1.notEquivalent(sensor2),
+							monitoredBy.call(sw, sensor1),
+							connectsTo.call(sw, segment),
+							monitoredBy.call(segment, sensor2)
+					))
+					.action(
+							PartialActionLiterals.modify(monitoredBy, UNKNOWN, sw, sensor1),
+							PartialActionLiterals.modify(monitoredBy, UNKNOWN, sw, sensor2)
+					)));
+
     ModelSeed.Builder modelSeedBuilder;
 
 
@@ -455,6 +455,7 @@ public class TrainBenchmarkAbstractModelCreator extends MeasurementBase {
 			.with(TransitionSystemAdapter.builder()
 					.transition(abstractConnectsTo)
 					.transition(abstractSwitchPosition)
+					.transition(abstractMonitoredBy)
 					.accept(_ -> () -> false) // full state space exploration
 			)
 			.with(new PredicateTranslator(
@@ -464,9 +465,14 @@ public class TrainBenchmarkAbstractModelCreator extends MeasurementBase {
 			.with(new PredicateTranslator(
 					abstractSwitchPositionPreconditionPartialRelation,
 					abstractSwitchPosition.rule().getPrecondition(),
-					List.of(switchPositionClass, positionEnum, positionEnum), Set.of(), true, UNKNOWN));
+					List.of(switchPositionClass, positionEnum, positionEnum), Set.of(), true, UNKNOWN))
+			.with(new PredicateTranslator(
+				abstractMonitoredByPreconditionPartialRelation,
+				abstractMonitoredBy.rule().getPrecondition(),
+				List.of(trackElementClass, sensorClass, sensorClass), Set.of(), true, UNKNOWN));
 		fireOneTransitionRules.add(abstractConnectsTo.rule().getName());
 		fireOneTransitionRules.add(abstractSwitchPosition.rule().getName());
+		fireOneTransitionRules.add(abstractMonitoredBy.rule().getName());
 
 		String pathToCsvFolder = "input/models/trainbenchmark3";
 
@@ -566,7 +572,6 @@ public class TrainBenchmarkAbstractModelCreator extends MeasurementBase {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-		// TODO: This is a hack to get the number of nodes in the model. We should find a better way to do this.
 		var nodeCount = classMaps.values().stream().flatMap(map -> map.keySet().stream())
 				.mapToInt(t -> t.get(0)).max().orElse(0) + 1;
 		System.out.println(nodeCount);
@@ -725,6 +730,7 @@ public class TrainBenchmarkAbstractModelCreator extends MeasurementBase {
 
 		modelSeedBuilder.seed(abstractConnectsToPreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
 		modelSeedBuilder.seed(abstractSwitchPositionPreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
+		modelSeedBuilder.seed(abstractMonitoredByPreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
 
 		this.modelSeed = this.modelSeedBuilder.build();
 		super.init();
@@ -732,6 +738,8 @@ public class TrainBenchmarkAbstractModelCreator extends MeasurementBase {
 
 	public void saveModelToFile(String filename) {
 		var reasoningAdapter = model.getAdapter(ReasoningAdapter.class);
+		var enumNames = new HashMap<Integer, String>();
+		enumMaps.values().forEach(enumMap -> enumMap.forEach((name, tuple) -> enumNames.put(tuple.get(0), name)));
 		reasoningAdapter.getPartialSymbols().forEach(symbol -> {
 //			If the symbol is contained in a list of symbols to ignore, skip it
 			if (!List.of(active, connectsTo, currentPosition, elements, entry, exit, follows, length, monitoredBy,
@@ -753,7 +761,13 @@ public class TrainBenchmarkAbstractModelCreator extends MeasurementBase {
 			try (java.io.BufferedWriter writer = new java.io.BufferedWriter(new java.io.FileWriter(outputFile))) {
 				var cursor = resultSet.getAll();
 				while (cursor.move()) {
-					writer.write(cursor.getKey().toString().replace(" ", "").replace("[", "").replace("]", "") + "," + cursor.getValue().toString());
+					var key = cursor.getKey();
+					var keyString = new StringJoiner(",");
+					for (int i = 0; i < key.getSize(); i++) {
+						var value = key.get(i);
+						keyString.add(enumNames.getOrDefault(value, Integer.toString(value)));
+					}
+					writer.write(keyString + "," + cursor.getValue());
 					writer.newLine();
 				}
 			} catch (java.io.IOException e) {
@@ -768,4 +782,3 @@ public class TrainBenchmarkAbstractModelCreator extends MeasurementBase {
 	}
 
 }
-

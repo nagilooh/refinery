@@ -1,8 +1,5 @@
 package tools.refinery.measurement;
 
-import tools.refinery.logic.dnf.Query;
-import tools.refinery.logic.dnf.RelationalQuery;
-import tools.refinery.logic.term.Variable;
 import tools.refinery.logic.term.cardinalityinterval.CardinalityIntervals;
 import tools.refinery.logic.term.truthvalue.TruthValue;
 import tools.refinery.store.dse.modification.ModificationAdapter;
@@ -11,13 +8,9 @@ import tools.refinery.store.dse.transition.DesignSpaceExplorationAdapter;
 import tools.refinery.store.dse.transition.Rule;
 import tools.refinery.store.query.interpreter.QueryInterpreterAdapter;
 import tools.refinery.store.reasoning.ReasoningAdapter;
-import tools.refinery.store.reasoning.ReasoningBuilder;
-import tools.refinery.store.reasoning.actions.CleanupActionLiteral;
-import tools.refinery.store.reasoning.actions.CreateNewActionLiteral;
 import tools.refinery.store.reasoning.actions.PartialActionLiterals;
 import tools.refinery.store.reasoning.interpretation.PartialNeighborhoodCalculator;
 import tools.refinery.store.reasoning.literal.Concreteness;
-import tools.refinery.store.reasoning.literal.Modality;
 import tools.refinery.store.reasoning.representation.PartialRelation;
 import tools.refinery.store.reasoning.representation.PartialSymbol;
 import tools.refinery.store.reasoning.seed.ModelSeed;
@@ -37,7 +30,6 @@ import tools.refinery.store.tuple.Tuple;
 import java.io.File;
 import java.util.*;
 
-import static tools.refinery.logic.literal.Literals.not;
 import static tools.refinery.logic.term.truthvalue.TruthValue.*;
 
 public class StatechartAbstractModelCreator extends MeasurementBase {
@@ -145,6 +137,34 @@ public class StatechartAbstractModelCreator extends MeasurementBase {
 							PartialActionLiterals.modify(outgoingTransition, UNKNOWN, s2, t2)
 					)));
 
+	PartialRelation abstractReverseTransitionPreconditionPartialRelation = new PartialRelation("abstractReverseTransition_precondition", 3);
+	TransitionRule abstractReverseTransition = new TransitionRule(abstractReverseTransitionPreconditionPartialRelation,
+			Rule.of("abstractReverseTransition", (builder, t, from, to) -> builder
+					.clause(
+							transitionClass.call(t),
+							stateClass.call(from),
+							stateClass.call(to),
+							from.notEquivalent(to),
+							outgoingTransition.call(from, t),
+							incomingTransition.call(to, t)
+					)
+					.action(
+							PartialActionLiterals.modify(outgoingTransition, UNKNOWN, from, t),
+							PartialActionLiterals.modify(incomingTransition, UNKNOWN, to, t),
+							PartialActionLiterals.modify(outgoingTransition, UNKNOWN, to, t),
+							PartialActionLiterals.modify(incomingTransition, UNKNOWN, from, t)
+					)));
+
+	PartialRelation abstractRemoveTransitionPreconditionPartialRelation = new PartialRelation("abstractRemoveTransition:precondition", 1);
+	TransitionRule abstractRemoveTransition = new TransitionRule(abstractRemoveTransitionPreconditionPartialRelation,
+			Rule.of("abstractRemoveTransition", (builder, t) -> builder
+					.clause(
+							transitionClass.call(t)
+					)
+					.action(
+							PartialActionLiterals.modify(ReasoningAdapter.EXISTS_SYMBOL, UNKNOWN, t)
+					)));
+
     ModelSeed.Builder modelSeedBuilder;
 
 	public void init(int size, MeasurementScenario scenario, Abstraction abstraction, boolean visualize) {
@@ -196,21 +216,32 @@ public class StatechartAbstractModelCreator extends MeasurementBase {
 						new ConcretizationSettings(true, true)));
 
 
-			storeBuilder = storeBuilder
-					.with(TransitionSystemAdapter.builder()
-							.transition(abstractTransitionTo)
-							.transition(abstractTransitionFrom)
-							.accept(_ -> () -> false) // full state space exploration
-					)
-					.with(new PredicateTranslator(
-							abstractTransitionToPreconditionPartialRelation,
-							abstractTransitionTo.rule().getPrecondition(),
-							List.of(transitionClass, stateClass, stateClass), Set.of(), true, UNKNOWN))
-					.with(new PredicateTranslator(
-							abstractTransitionFromPreconditionPartialRelation,
-							abstractTransitionFrom.rule().getPrecondition(),
-							List.of(transitionClass, stateClass, stateClass), Set.of(), true, UNKNOWN));
-			fireOneTransitionRules.add(abstractTransitionFrom.rule().getName());
+		storeBuilder = storeBuilder
+				.with(TransitionSystemAdapter.builder()
+						.transition(abstractTransitionTo)
+						.transition(abstractTransitionFrom)
+						.accept(_ -> () -> false) // full state space exploration
+				)
+				.with(new PredicateTranslator(
+						abstractTransitionToPreconditionPartialRelation,
+						abstractTransitionTo.rule().getPrecondition(),
+						List.of(transitionClass, stateClass, stateClass), Set.of(), true, UNKNOWN))
+				.with(new PredicateTranslator(
+						abstractTransitionFromPreconditionPartialRelation,
+						abstractTransitionFrom.rule().getPrecondition(),
+						List.of(transitionClass, stateClass, stateClass), Set.of(), true, UNKNOWN))
+				.with(new PredicateTranslator(
+						abstractReverseTransitionPreconditionPartialRelation,
+						abstractReverseTransition.rule().getPrecondition(),
+						List.of(transitionClass, stateClass, stateClass), Set.of(), true, UNKNOWN))
+				.with(new PredicateTranslator(
+						abstractRemoveTransitionPreconditionPartialRelation,
+						abstractRemoveTransition.rule().getPrecondition(),
+						List.of(transitionClass), Set.of(), true, UNKNOWN));
+		fireOneTransitionRules.add(abstractTransitionTo.rule().getName());
+		fireOneTransitionRules.add(abstractTransitionFrom.rule().getName());
+		fireOneTransitionRules.add(abstractReverseTransition.rule().getName());
+		fireOneTransitionRules.add(abstractRemoveTransition.rule().getName());
 
 		String pathToCsvFolder = "input/models/statechart_fast";
 
@@ -341,6 +372,10 @@ public class StatechartAbstractModelCreator extends MeasurementBase {
 		modelSeedBuilder.seed(abstractTransitionToPreconditionPartialRelation,
 				builder -> builder.reducedValue(UNKNOWN));
 		modelSeedBuilder.seed(abstractTransitionFromPreconditionPartialRelation,
+				builder -> builder.reducedValue(UNKNOWN));
+		modelSeedBuilder.seed(abstractReverseTransitionPreconditionPartialRelation,
+				builder -> builder.reducedValue(UNKNOWN));
+		modelSeedBuilder.seed(abstractRemoveTransitionPreconditionPartialRelation,
 				builder -> builder.reducedValue(UNKNOWN));
 
 		this.modelSeed = this.modelSeedBuilder.build();

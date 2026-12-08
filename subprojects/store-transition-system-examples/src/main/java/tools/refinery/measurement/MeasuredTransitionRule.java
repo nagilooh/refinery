@@ -9,6 +9,14 @@ import java.util.List;
 
 public record MeasuredTransitionRule(Transition transition, TransitionType transitionType) {
 
+	public record TransitionTimes(long transitionTime, long propagationTime, long flushTime) {
+	}
+
+	public record TransitionStats(Activation activation,
+								  TransitionTimes transitionTimes, int modelSize,
+								  int activationCountBefore, int activationCountAfter, int changeSize) {
+	}
+
 	public boolean fire(Tuple tuple) {
 		switch (transitionType) {
 			case FIRE_ONE -> {

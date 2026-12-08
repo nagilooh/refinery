@@ -91,7 +91,7 @@ public class StatechartMeasurement extends MeasurementBase {
 			.reference(outgoingTransition, referenceBuilder -> referenceBuilder
 					.source(stateClass)
 					.target(transitionClass)
-//					.containment(true)
+					.containment(true)
 					.opposite(source)
 					.defaultValue(TruthValue.FALSE))
 			.reference(incomingTransition, referenceBuilder -> referenceBuilder
@@ -103,7 +103,6 @@ public class StatechartMeasurement extends MeasurementBase {
 					.source(transitionClass)
 					.target(stateClass)
 					.opposite(outgoingTransition)
-					.multiplicity(CardinalityIntervals.ONE, sourceInvalidMultiplicity)
 					.defaultValue(TruthValue.FALSE))
 			.reference(target, referenceBuilder -> referenceBuilder
 					.source(transitionClass)
@@ -114,12 +113,6 @@ public class StatechartMeasurement extends MeasurementBase {
 			;
 
 	Metamodel metamodel = builder.build();
-
-//	RelationalQuery hasLoop;
-//	RelationalQuery hasLoopLifted;
-//	RelationalQuery noOutgoing;
-//	RelationalQuery noOutgoingLifted;
-
 
     PartialRelation stateTransitionPreconditionPartialRelation = new PartialRelation("stateTransition_precondition", 3);
     TransitionRule stateTransition = new TransitionRule(stateTransitionPreconditionPartialRelation,
@@ -251,14 +244,6 @@ public class StatechartMeasurement extends MeasurementBase {
 				.with(new BasePredicateTranslator(active, List.of(stateClass), Set.of(), UNKNOWN,
 						new ConcretizationSettings(true, true)));
 
-		var reasoningBuilder = storeBuilder.getAdapter(ReasoningBuilder.class);
-
-//		hasLoopLifted = reasoningBuilder.lift(Modality.MUST, Concreteness.PARTIAL, hasLoop);
-//		noOutgoingLifted = reasoningBuilder.lift(Modality.MUST, Concreteness.PARTIAL, noOutgoing);
-//
-//		queries.add(hasLoopLifted);
-//		queries.add(noOutgoingLifted);
-
 		switch (scenario) {
 		case QUERY -> {
 			// no additional transitions or translators needed
@@ -322,14 +307,6 @@ public class StatechartMeasurement extends MeasurementBase {
 //
 		String pathToCsvFolder = "input/models/statechart_abstraction_test";
 
-//		for (var fileName : inputFiles) {
-//			var csvFile = new File(fileName);
-//			if (!(csvFile.getName().startsWith(fileNamePrefix) && classMaps.keySet().stream().anyMatch(csvFile.getName()::contains))) {
-//				continue;
-//			}
-
-		System.out.println(new File(pathToCsvFolder).listFiles());
-
 		for (var csvFile :
 				Objects.requireNonNull(new File(pathToCsvFolder).listFiles((dir, name) -> name.startsWith(fileNamePrefix) &&
 						name.endsWith(".csv") && classMaps.keySet().stream().anyMatch(name::contains)))) {
@@ -347,11 +324,7 @@ public class StatechartMeasurement extends MeasurementBase {
 				e.printStackTrace();
 			}
 		}
-//		for (var fileName : inputFiles) {
-//			var csvFile = new File(fileName);
-//			if (!(csvFile.getName().startsWith(fileNamePrefix) && relationMaps.keySet().stream().anyMatch(csvFile.getName()::contains))) {
-//				continue;
-//			}
+
 		for (var csvFile :
 				Objects.requireNonNull(new File(pathToCsvFolder).listFiles((dir, name) -> name.startsWith(fileNamePrefix) &&
 						name.endsWith(".csv") && relationMaps.keySet().stream().anyMatch(name::contains)))) {
@@ -431,6 +404,7 @@ public class StatechartMeasurement extends MeasurementBase {
 			String relationName = mapEntry.getKey();
 			Map<Tuple, TruthValue> valueMap = mapEntry.getValue();
 			var partialRelation = switch (relationName) {
+				case outgoingTransitionRelationName -> outgoingTransition;
 				case sourceRelationName -> source;
 				case targetRelationName -> target;
 				default -> null;
@@ -451,7 +425,6 @@ public class StatechartMeasurement extends MeasurementBase {
 			String relationName = mapEntry.getKey();
 			Map<Tuple, TruthValue> valueMap = mapEntry.getValue();
 			var partialRelation = switch (relationName) {
-				case outgoingTransitionRelationName -> outgoingTransition;
 				case incomingTransitionRelationName -> incomingTransition;
 				default -> null;
 			};

@@ -1018,6 +1018,13 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 			fireOneTransitionRules.add(activateNextRoute.rule().getName());
 			fireOneTransitionRules.add(moveTrainToNextRoute.rule().getName());
 			fireOneTransitionRules.add(repairSwitchSet.rule().getName());
+			symbolNamesToIgnoreForSize.add(activateRoutePreconditionPartialRelation.name());
+			symbolNamesToIgnoreForSize.add(placeTrainOnRoutePreconditionPartialRelation.name());
+			symbolNamesToIgnoreForSize.add(changeSwitchPreconditionPartialRelation.name());
+			symbolNamesToIgnoreForSize.add(moveTrainOnRoutePreconditionPartialRelation.name());
+			symbolNamesToIgnoreForSize.add(activateNextRoutePreconditionPartialRelation.name());
+			symbolNamesToIgnoreForSize.add(moveTrainToNextRoutePreconditionPartialRelation.name());
+			symbolNamesToIgnoreForSize.add(repairSwitchSetPreconditionPartialRelation.name());
 		}
 		case INJECT -> {
 			storeBuilder = storeBuilder
@@ -1060,6 +1067,12 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 			fireOneTransitionRules.add(injectSemaphoreNeighbor.rule().getName());
 			fireOneTransitionRules.add(injectSwitchSet.rule().getName());
 			fireAllTransitionRules.add(injectSwitchMonitored.rule().getName());
+			symbolNamesToIgnoreForSize.add(injectConnectedSegmentsPreconditionPartialRelation.name());
+			symbolNamesToIgnoreForSize.add(injectPosLengthPreconditionPartialRelation.name());
+			symbolNamesToIgnoreForSize.add(injectRouteSensorPreconditionPartialRelation.name());
+			symbolNamesToIgnoreForSize.add(injectSemaphoreNeighborPreconditionPartialRelation.name());
+			symbolNamesToIgnoreForSize.add(injectSwitchMonitoredPreconditionPartialRelation.name());
+			symbolNamesToIgnoreForSize.add(injectSwitchSetPreconditionPartialRelation.name());
 		}
 		case REPAIR -> {
 			storeBuilder = storeBuilder
@@ -1103,6 +1116,12 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 			fireOneTransitionRules.add(repairSemaphoreNeighbor.rule().getName());
 			fireOneTransitionRules.add(repairSwitchMonitored.rule().getName());
 			fireOneTransitionRules.add(repairSwitchSet.rule().getName());
+			symbolNamesToIgnoreForSize.add(repairConnectedSegmentsPreconditionPartialRelation.name());
+			symbolNamesToIgnoreForSize.add(repairPosLengthPreconditionPartialRelation.name());
+			symbolNamesToIgnoreForSize.add(repairRouteSensorPreconditionPartialRelation.name());
+			symbolNamesToIgnoreForSize.add(repairSemaphoreNeighborPreconditionPartialRelation.name());
+			symbolNamesToIgnoreForSize.add(repairSwitchMonitoredPreconditionPartialRelation.name());
+			symbolNamesToIgnoreForSize.add(repairSwitchSetPreconditionPartialRelation.name());
 		}
 		default -> throw new IllegalArgumentException("Invalid scenario for this measurement: " + scenario);
 		}
@@ -1116,11 +1135,6 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 		positionEnumMap.put("Position::STRAIGHT", Tuple.of(POSITION_STRAIGHT));
 		positionEnumMap.put("Position::DIVERGING", Tuple.of(POSITION_DIVERGING));
 		railwayContainerClassSet.put(Tuple.of(firstFreeId), TRUE);
-
-		var abstractionChance = switch (abstraction) {
-			case ABSTRACT -> 0.15;
-			case CONCRETE -> 0.0;
-		};
 
 		for (var csvFile :
 				Objects.requireNonNull(new File(pathToCsvFolder).listFiles((dir, name) -> name.startsWith(fileNamePrefix) &&
@@ -1210,7 +1224,6 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-		// TODO: This is a hack to get the number of nodes in the model. We should find a better way to do this.
 		var nodeCount = classMaps.values().stream().flatMap(map -> map.keySet().stream())
 				.mapToInt(t -> t.get(0)).max().orElse(0) + 1;
 		System.out.println(nodeCount);
@@ -1462,112 +1475,6 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 		}
 	}
 
-	private void simulatedExactSteps(int steps) {
-		var activateRouteTransition = measuredTransitionRules.get("activateRoute");
-		var repairSwitchSetTransition = measuredTransitionRules.get("repairSwitchSet");
-		var placeTrainOnRouteTransition = measuredTransitionRules.get("placeTrainOnRoute");
-		var changeSwitchTransition = measuredTransitionRules.get("changeSwitch");
-		var moveTrainOnRouteTransition = measuredTransitionRules.get("moveTrainOnRoute");
-		var activateNextRouteTransition = measuredTransitionRules.get("activateNextRoute");
-		var moveTrainToNextRouteTransition = measuredTransitionRules.get("moveTrainToNextRoute");
-
-
-		var placeTrainOnRouteActivations = placeTrainOnRouteTransition.getAllActivationsAsList();
-		var numActivations = placeTrainOnRouteActivations.size();
-		var firedActivations = new HashSet<Integer>();
-		for (int i = 0; i < Math.min(numActivations - 1, steps); i++) {
-			var nextActivationId = random.nextInt(numActivations);
-			if (firedActivations.contains(nextActivationId)) {
-				i--; // Skip this iteration
-				continue;
-			}
-			var nextActivation = placeTrainOnRouteActivations.get(nextActivationId);
-//			System.out.println("Firing rule placeTrainOnRoute, activation: " + nextActivation);
-
-			var transitionStartTime = System.nanoTime();
-			placeTrainOnRouteTransition.fire(nextActivation);
-			var transitionEndTime = System.nanoTime();
-			var transitionDuration = transitionEndTime - transitionStartTime;
-			transitionTimes.get(placeTrainOnRouteTransition.transition()).add(transitionDuration);
-			firedActivations.add(nextActivationId);
-
-			var propagationStartTime = System.nanoTime();
-			propagationAdapter.propagate();
-			var propagationEndTime = System.nanoTime();
-			var propagationDuration = propagationEndTime - propagationStartTime;
-			propagationTimes.get(placeTrainOnRouteTransition.transition()).add(propagationDuration);
-
-			var flushStartTime = System.nanoTime();
-			queryEngine.flushChanges();
-			var flushEndTime = System.nanoTime();
-			var flushDuration = flushEndTime - flushStartTime;
-			flushTimes.get(placeTrainOnRouteTransition.transition()).add(flushDuration);
-		}
-
-
-		// Simulation loop
-		int i = 0;
-		while (i < steps) {
-			List<MeasuredTransitionRule> transitions = List.of(
-					changeSwitchTransition,
-					moveTrainOnRouteTransition,
-					activateNextRouteTransition,
-					moveTrainToNextRouteTransition
-			);
-			// Randomly select a transition to fire
-			var transitionToFire = transitions.get(random.nextInt(transitions.size()));
-			var activationsToFire = transitionToFire.getAllActivationsAsList();
-			if (activationsToFire.isEmpty()) {
-				continue;
-			}
-
-			var randomActivation = activationsToFire.get(random.nextInt(activationsToFire.size()));
-			var transitionStartTime = System.nanoTime();
-			transitionToFire.fire(randomActivation);
-			var transitionEndTime = System.nanoTime();
-			var transitionDuration = transitionEndTime - transitionStartTime;
-			transitionTimes.get(transitionToFire.transition()).add(transitionDuration);
-
-			var propagationStartTime = System.nanoTime();
-			propagationAdapter.propagate();
-			var propagationEndTime = System.nanoTime();
-			var propagationDuration = propagationEndTime - propagationStartTime;
-			propagationTimes.get(transitionToFire.transition()).add(propagationDuration);
-
-			var flushStartTime = System.nanoTime();
-			queryEngine.flushChanges();
-			var flushEndTime = System.nanoTime();
-			var flushDuration = flushEndTime - flushStartTime;
-			flushTimes.get(transitionToFire.transition()).add(flushDuration);
-
-
-			// Fire all activations of repairSwitchSetTransition
-			// TODO: Where should we fire this? After every transition? Or only after certain transitions?
-			//  For now, let's fire it after every transition.
-			//  Should we count this as a step? Or each firing of repairSwitchSetTransition as a step?
-			for (Tuple activation : repairSwitchSetTransition.getAllActivationsAsList()) {
-				transitionStartTime = System.nanoTime();
-				repairSwitchSetTransition.fire(activation);
-				transitionEndTime = System.nanoTime();
-				transitionDuration = transitionEndTime - transitionStartTime;
-				transitionTimes.get(repairSwitchSetTransition.transition()).add(transitionDuration);
-
-				propagationStartTime = System.nanoTime();
-				propagationAdapter.propagate();
-				propagationEndTime = System.nanoTime();
-				propagationDuration = propagationEndTime - propagationStartTime;
-				propagationTimes.get(repairSwitchSetTransition.transition()).add(propagationDuration);
-
-				flushStartTime = System.nanoTime();
-				queryEngine.flushChanges();
-				flushEndTime = System.nanoTime();
-				flushDuration = flushEndTime - flushStartTime;
-				flushTimes.get(repairSwitchSetTransition.transition()).add(flushDuration);
-			}
-			i++;
-		}
-	}
-
 	private void simulate(int steps) {
 		var activateRouteTransition = measuredTransitionRules.get("activateRoute");
 		var repairSwitchSetTransition = measuredTransitionRules.get("repairSwitchSet");
@@ -1604,6 +1511,7 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 		var numActivations = placeTrainOnRouteActivations.size();
 		var firedActivations = new HashSet<Integer>();
 		for (int i = 0; i < numActivations / 3; i++) {
+			var prevVersion = currentVersion;
 			var nextActivationId = random.nextInt(numActivations);
 			if (firedActivations.contains(nextActivationId)) {
 				i--; // Skip this iteration
@@ -1612,11 +1520,14 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 			var nextActivation = placeTrainOnRouteActivations.get(nextActivationId);
 //			System.out.println("Firing rule placeTrainOnRoute, activation: " + nextActivation);
 
+
+			var modelSize = getTupleSize();
+			var activationCountBefore = getActivationCount();
+
 			var transitionStartTime = System.nanoTime();
 			placeTrainOnRouteTransition.fire(nextActivation);
 			var transitionEndTime = System.nanoTime();
 			var transitionDuration = transitionEndTime - transitionStartTime;
-			transitionTimes.get(placeTrainOnRouteTransition.transition()).add(transitionDuration);
 			firedActivations.add(nextActivationId);
 //			System.out.println("Fired rule placeTrainOnRoute, activation: " + nextActivation + ", duration: " + transitionDuration + " ns");
 
@@ -1624,22 +1535,29 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 			propagationAdapter.propagate();
 			var propagationEndTime = System.nanoTime();
 			var propagationDuration = propagationEndTime - propagationStartTime;
-			propagationTimes.get(placeTrainOnRouteTransition.transition()).add(propagationDuration);
+			this.currentVersion = model.commit();
 //			System.out.println("Propagated changes after firing rule placeTrainOnRoute, activation: " + nextActivation + ", duration: " + propagationDuration + " ns");
 
 			var flushStartTime = System.nanoTime();
 			queryEngine.flushChanges();
 			var flushEndTime = System.nanoTime();
 			var flushDuration = flushEndTime - flushStartTime;
-			flushTimes.get(placeTrainOnRouteTransition.transition()).add(flushDuration);
+
+			var activationCountAfter = getActivationCount();
+			var changeSize = getDiffSize(prevVersion, currentVersion);
+			transitionStats.add(new MeasuredTransitionRule.TransitionStats(
+					new Activation(placeTrainOnRouteTransition, nextActivation, 0, 0),
+					new MeasuredTransitionRule.TransitionTimes(transitionDuration, propagationDuration, flushDuration),
+					modelSize, activationCountBefore, activationCountAfter, changeSize)
+			);
 //			System.out.println("Flushed changes after firing rule placeTrainOnRoute, activation: " + nextActivation + ", duration: " + flushDuration + " ns");
 		}
 
 
-		Version lastVersion = null;
+		Version prevVersion = null;
 		if (visualize) {
 			stateSpaceStore.addState(currentVersion, stateCoderAdapter.calculateModelCode(), false, false);
-			lastVersion = currentVersion;
+			prevVersion = currentVersion;
 		}
 		// Simulation loop
 		int i = 0;
@@ -1657,6 +1575,11 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 			if (activationsToFire.isEmpty()) {
 				continue;
 			}
+
+			prevVersion = currentVersion;
+			var modelSize = getTupleSize();
+			var activationCountBefore = getActivationCount();
+
 //			System.out.println("Step " + i + " of " + steps);
 			var randomActivation = activationsToFire.get(random.nextInt(activationsToFire.size()));
 //			System.out.println("Firing rule " + transitionToFire.transition() + ", activation: " + randomActivation);
@@ -1664,29 +1587,34 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 			transitionToFire.fire(randomActivation);
 			var transitionEndTime = System.nanoTime();
 			var transitionDuration = transitionEndTime - transitionStartTime;
-			transitionTimes.get(transitionToFire.transition()).add(transitionDuration);
 //			System.out.println("Fired rule " + transitionToFire.transition() + ", activation: " + randomActivation + ", duration: " + transitionDuration + " ns");
 
 			var propagationStartTime = System.nanoTime();
 			propagationAdapter.propagate();
 			var propagationEndTime = System.nanoTime();
 			var propagationDuration = propagationEndTime - propagationStartTime;
-			propagationTimes.get(transitionToFire.transition()).add(propagationDuration);
+			this.currentVersion = model.commit();
 //			System.out.println("Propagated changes after firing rule " + transitionToFire.transition() + ", activation: " + randomActivation + ", duration: " + propagationDuration + " ns");
 
 			var flushStartTime = System.nanoTime();
 			queryEngine.flushChanges();
 			var flushEndTime = System.nanoTime();
 			var flushDuration = flushEndTime - flushStartTime;
-			flushTimes.get(transitionToFire.transition()).add(flushDuration);
 //			System.out.println("Flushed changes after firing rule " + transitionToFire.transition() + ", activation: " + randomActivation + ", duration: " + flushDuration + " ns");
 
+			var activationCountAfter = getActivationCount();
+			var changeSize = getDiffSize(prevVersion, currentVersion);
+			transitionStats.add(new MeasuredTransitionRule.TransitionStats(
+					new Activation(transitionToFire, randomActivation, 0, 0),
+					new MeasuredTransitionRule.TransitionTimes(transitionDuration, propagationDuration, flushDuration),
+					modelSize, activationCountBefore, activationCountAfter, changeSize)
+			);
+
+
 			if (visualize) {
-				this.currentVersion = model.commit();
 				stateSpaceStore.addState(currentVersion, stateCoderAdapter.calculateModelCode(), false, false);
-//				stateSpaceStore.addTransition(lastVersion, this.currentVersion, new ActivationStore.VisitResult(
+//				stateSpaceStore.addTransition(prevVersion, this.currentVersion, new ActivationStore.VisitResult(
 //						true, true, 0, 0));
-				lastVersion = currentVersion;
 			}
 
 			// Fire all activations of repairSwitchSetTransition
@@ -1694,39 +1622,61 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 			//  For now, let's fire it after every transition.
 			//  Should we count this as a step? Or each firing of repairSwitchSetTransition as a step?
 			for (Tuple activation : repairSwitchSetTransition.getAllActivationsAsList()) {
+				prevVersion = currentVersion;
+				modelSize = getTupleSize();
+				activationCountBefore = getActivationCount();
 //				System.out.println("Firing rule repairSwitchSet, activation: " + activation);
 				transitionStartTime = System.nanoTime();
 				repairSwitchSetTransition.fire(activation);
 				transitionEndTime = System.nanoTime();
 				transitionDuration = transitionEndTime - transitionStartTime;
-				transitionTimes.get(repairSwitchSetTransition.transition()).add(transitionDuration);
 //				System.out.println("Fired rule repairSwitchSet, activation: " + activation + ", duration: " + transitionDuration + " ns");
 
 				propagationStartTime = System.nanoTime();
 				propagationAdapter.propagate();
 				propagationEndTime = System.nanoTime();
 				propagationDuration = propagationEndTime - propagationStartTime;
-				propagationTimes.get(repairSwitchSetTransition.transition()).add(propagationDuration);
+				this.currentVersion = model.commit();
 //				System.out.println("Propagated changes after firing rule repairSwitchSet, activation: " + activation + ", duration: " + propagationDuration + " ns");
 
 				flushStartTime = System.nanoTime();
 				queryEngine.flushChanges();
 				flushEndTime = System.nanoTime();
 				flushDuration = flushEndTime - flushStartTime;
-				flushTimes.get(repairSwitchSetTransition.transition()).add(flushDuration);
 //				System.out.println("Flushed changes after firing rule repairSwitchSet, activation: " + activation + ", duration: " + flushDuration + " ns");
 
+				activationCountAfter = getActivationCount();
+				changeSize = getDiffSize(prevVersion, currentVersion);
+				transitionStats.add(new MeasuredTransitionRule.TransitionStats(
+						new Activation(repairSwitchSetTransition, activation, 0, 0),
+						new MeasuredTransitionRule.TransitionTimes(transitionDuration, propagationDuration, flushDuration),
+						modelSize, activationCountBefore, activationCountAfter, changeSize)
+				);
+
 				if (visualize) {
-					this.currentVersion = model.commit();
 					stateSpaceStore.addState(currentVersion, stateCoderAdapter.calculateModelCode(), false, false);
-					stateSpaceStore.addTransition(lastVersion, this.currentVersion, new ActivationStore.VisitResult(
+					stateSpaceStore.addTransition(prevVersion, this.currentVersion, new ActivationStore.VisitResult(
 							true, true, 0, 0));
-					lastVersion = currentVersion;
 				}
 			}
 			i++;
 		}
 
+	}
+
+	public int countTuples() {
+		var reasoningAdapter = model.getAdapter(ReasoningAdapter.class);
+		var totalTuples = 0;
+		for (var symbol : List.of(active, connectsTo, currentPosition, elements, entry, exit, follows, length, monitoredBy,
+				position, regionClass, requires, routeClass, segmentClass, semaphoreClass, semaphores,
+				sensorClass, sensors, signal,switchClass, switchPositionClass, target)) {
+			var typedPartialSymbol = (PartialSymbol<?, ?>) symbol;
+			var resultSet = reasoningAdapter.getPartialInterpretation(Concreteness.PARTIAL, typedPartialSymbol);
+			while (resultSet.getAll().move()) {
+				totalTuples++;
+			}
+		}
+		return totalTuples;
 	}
 }
 
