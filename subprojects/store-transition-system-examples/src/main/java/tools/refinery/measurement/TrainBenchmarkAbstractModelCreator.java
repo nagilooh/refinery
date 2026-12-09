@@ -389,7 +389,7 @@ public class TrainBenchmarkAbstractModelCreator extends MeasurementBase {
 		};
 		var filenameAbstraction = abstraction.toString().toLowerCase();
 		filenameAbstraction = switch (filenameAbstraction) {
-			case "concrete" -> "";
+			case "concrete" -> "-concrete";
 			case "abstract" -> "-abstract";
 			default -> filenameScenario;
 		};
@@ -474,7 +474,7 @@ public class TrainBenchmarkAbstractModelCreator extends MeasurementBase {
 		fireOneTransitionRules.add(abstractSwitchPosition.rule().getName());
 		fireOneTransitionRules.add(abstractMonitoredBy.rule().getName());
 
-		String pathToCsvFolder = "input/models/trainbenchmark3";
+		String pathToCsvFolder = "input/models/trainbenchmark";
 
 		signalEnumMap.put("Signal::FAILURE", Tuple.of(SIGNAL_FAILURE));
 		signalEnumMap.put("Signal::STOP", Tuple.of(SIGNAL_STOP));

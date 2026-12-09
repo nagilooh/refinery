@@ -299,7 +299,7 @@ public class StatechartMeasurement extends MeasurementBase {
 		default -> throw new IllegalArgumentException("Invalid scenario for this measurement: " + scenario);
 		}
 //
-		String pathToCsvFolder = "input/models/statechart_abstraction_test";
+		String pathToCsvFolder = "input/models/statechart";
 
 		for (var csvFile :
 				Objects.requireNonNull(new File(pathToCsvFolder).listFiles((dir, name) -> name.startsWith(fileNamePrefix) &&

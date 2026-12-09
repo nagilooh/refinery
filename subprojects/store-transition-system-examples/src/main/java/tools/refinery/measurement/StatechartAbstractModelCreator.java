@@ -243,7 +243,7 @@ public class StatechartAbstractModelCreator extends MeasurementBase {
 		fireOneTransitionRules.add(abstractReverseTransition.rule().getName());
 		fireOneTransitionRules.add(abstractRemoveTransition.rule().getName());
 
-		String pathToCsvFolder = "input/models/statechart_fast";
+		String pathToCsvFolder = "input/models/statechart";
 
 		for (var csvFile :
 				Objects.requireNonNull(new File(pathToCsvFolder).listFiles((dir, name) -> name.startsWith(fileNamePrefix) &&

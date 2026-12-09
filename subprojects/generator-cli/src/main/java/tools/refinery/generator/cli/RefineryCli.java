@@ -60,6 +60,7 @@ public class RefineryCli {
 					.addCommand("check", checkCommand)
 					.addCommand("concretize", concretizeCommand)
 					.addCommand("measure-transition", new MeasureTransitionCommand(), "m")
+					.addCommand("abstract", new AbstractCommand(), "a")
 					.build();
 		}
 		return jCommander;

@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit;
 
 @Parameters(commandDescription = "Measure the generation of a model from a partial model")
 public class MeasureTransitionCommand implements Command {
-	String VERSION = "v2026-12-08-14-34";
+	String VERSION = "v2026-12-08-21-17";
 
 	DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
 

@@ -730,7 +730,7 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 		};
 		var filenameAbstraction = abstraction.toString().toLowerCase();
 		filenameAbstraction = switch (filenameAbstraction) {
-			case "concrete" -> "";
+			case "concrete" -> "-concrete";
 			case "abstract" -> "-abstract";
 			default -> filenameScenario;
 		};
@@ -1126,7 +1126,7 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 		default -> throw new IllegalArgumentException("Invalid scenario for this measurement: " + scenario);
 		}
 
-		String pathToCsvFolder = "input/models/trainbenchmark3";
+		String pathToCsvFolder = "input/models/trainbenchmark";
 
 		signalEnumMap.put("Signal::FAILURE", Tuple.of(SIGNAL_FAILURE));
 		signalEnumMap.put("Signal::STOP", Tuple.of(SIGNAL_STOP));
@@ -1226,7 +1226,7 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 
 		var nodeCount = classMaps.values().stream().flatMap(map -> map.keySet().stream())
 				.mapToInt(t -> t.get(0)).max().orElse(0) + 1;
-		System.out.println(nodeCount);
+		System.out.println(nodeCount + " nodes in the model seed");
 		modelSeedBuilder = ModelSeed.builder(nodeCount)
 				.seed(MultiObjectTranslator.COUNT_SYMBOL, builder -> builder
 						.reducedValue(CardinalityIntervals.ONE)
@@ -1239,6 +1239,7 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 						builder.reducedValue(UNKNOWN))
 		;
 
+		// TODO: Add 'routes' and 'regions' edges to the model seed
 		for (var entry : classMaps.entrySet()) {
 			String relationName = entry.getKey();
 			Map<Tuple, TruthValue> valueMap = entry.getValue();
