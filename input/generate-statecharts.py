@@ -4,6 +4,7 @@ import random
 
 
 def generate_random_statechart(
+    abstract_size=16,
     num_states=6,
     num_transitions=10,
     scenario="batch",
@@ -126,7 +127,7 @@ def generate_random_statechart(
     os.makedirs(folder, exist_ok=True)
     model_size = num_states + num_transitions
     prefix = os.path.join(
-        folder, f"statechart-{scenario}-{abstraction}-{model_size}"
+        folder, f"statechart-{scenario}-{abstraction}-{abstract_size}"
     )
 
     with open(f"{prefix}-State.csv", "w", newline="", encoding="utf-8") as f:
@@ -153,13 +154,18 @@ def generate_random_statechart(
 
 
 if __name__ == "__main__":
-    for model_size in [20, 200, 2000, 20000, 200000, 2000000]:
+    abstract_size = 1
+    max_asbtract_size = 1024
+    while abstract_size <= max_asbtract_size:
+        model_size = abstract_size * 1000
         for scenario in ["batch", "inject", "repair"]:
             for abstraction in ["concrete", "abstract"]:
                 generate_random_statechart(
+                    abstract_size=abstract_size,
                     num_states=model_size // 4,
                     num_transitions=(model_size // 4) * 3,
                     scenario=scenario,
                     abstraction=abstraction,
-                    folder="models/statechart",
+                    folder="models/statechart2",
                 )
+        abstract_size *= 2
