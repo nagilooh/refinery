@@ -1227,6 +1227,8 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 		var nodeCount = classMaps.values().stream().flatMap(map -> map.keySet().stream())
 				.mapToInt(t -> t.get(0)).max().orElse(0) + 1;
 		System.out.println(nodeCount + " nodes in the model seed");
+
+		initStartTime = System.nanoTime();
 		modelSeedBuilder = ModelSeed.builder(nodeCount)
 				.seed(MultiObjectTranslator.COUNT_SYMBOL, builder -> builder
 						.reducedValue(CardinalityIntervals.ONE)

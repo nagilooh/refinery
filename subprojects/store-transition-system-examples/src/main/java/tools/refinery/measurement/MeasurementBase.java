@@ -43,6 +43,8 @@ public abstract class MeasurementBase implements MeasurementCase {
 	protected Map<RelationalQuery, List<Long>> queryTimes = new HashMap<>();
 	protected Map<RelationalQuery, List<Integer>> queryMatches = new HashMap<>();
 	protected List<MeasuredTransitionRule.TransitionStats> transitionStats = new ArrayList<>();
+	protected long initStartTime;
+	protected long initTime;
 
 	protected Set<String> symbolNamesToIgnoreForSize = new HashSet<>();
 
@@ -80,6 +82,7 @@ public abstract class MeasurementBase implements MeasurementCase {
 		this.queryEngine = model.getAdapter(ModelQueryAdapter.class);
 		this.currentVersion = model.commit();
 		this.queryEngine.flushChanges();
+		this.initTime = System.nanoTime() - initStartTime;
 		this.propagationAdapter = model.getAdapter(PropagationAdapter.class);
 		this.dseAdapter = model.getAdapter(DesignSpaceExplorationAdapter.class);
 		this.tsAdapter = model.getAdapter(TransitionSystemAdapter.class);
@@ -177,7 +180,8 @@ public abstract class MeasurementBase implements MeasurementCase {
     }
 
     /**
-     * Finish the measurement
+     * Finish the measurement and release the model. Only the plain-valued results
+     * ({@link #getTransitionStats()}, {@link #getInitTime()}, ...) remain usable afterwards.
      */
     public void finish() {
         if (visualize) {
@@ -185,6 +189,22 @@ public abstract class MeasurementBase implements MeasurementCase {
             modelVisualizerAdapter.visualize(stateSpaceStore, renderTransitionsToAlreadyVisitedStates());
         }
         model.close();
+		// Drop every reference into the model, so that a stray reference to this measurement object
+		// cannot keep the model, its query engine and its store (with all committed versions) reachable.
+		measuredTransitionRules.clear();
+		modelVisualizerAdapter = null;
+		stateSpaceStore = null;
+		stateCoderAdapter = null;
+		propagationAdapter = null;
+		dseAdapter = null;
+		tsAdapter = null;
+		queryEngine = null;
+		currentVersion = null;
+		model = null;
+		store = null;
+		modelQueryBuilder = null;
+		storeBuilder = null;
+		modelSeed = null;
     }
 
     /**
@@ -316,6 +336,10 @@ public abstract class MeasurementBase implements MeasurementCase {
 
 	public Map<RelationalQuery, List<Integer>> getQueryMatches() {
 		return queryMatches;
+	}
+
+	public long getInitTime() {
+		return initTime;
 	}
 
 	public List<MeasuredTransitionRule.TransitionStats> getTransitionStats() {

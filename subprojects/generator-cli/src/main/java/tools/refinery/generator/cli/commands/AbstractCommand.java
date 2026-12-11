@@ -25,7 +25,7 @@ import java.util.List;
 
 @Parameters(commandDescription = "Measure the generation of a model from a partial model")
 public class AbstractCommand implements Command {
-	String VERSION = "v2026-12-08-21-17";
+	String VERSION = "v2026-12-11-17-41";
 
 	DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
 
@@ -46,7 +46,8 @@ public class AbstractCommand implements Command {
 			"size",
 			"steps",
 			"iteration",
-			"initializationTime"
+			"initializationTime",
+			"heapUsedAfterGcBeforeRun"
 	));
 
 	private final List<String> transitionsHeader = new ArrayList<>(Arrays.asList(
@@ -96,8 +97,6 @@ public class AbstractCommand implements Command {
 
 		var config = new RunConfiguration(MeasurementDomain.TRAINBENCHMARK, scenario, Abstraction.CONCRETE, size, steps, 1);
 
-		var measurementResults = new ArrayList<MeasurementResult>();
-
 		String csvPathInitialization = outputFolder + "/abstraction_" + VERSION + "_" + timestamp + "_init.csv";
 		String csvPathTransitions = outputFolder + "/abstraction_" + VERSION + "_" + timestamp + "_transitions.csv";
 
@@ -111,25 +110,25 @@ public class AbstractCommand implements Command {
 			printHeaderToCsv(transitionsHeader, csvPathTransitions);
 		}
 
-		var result = runMeasurement(config, 1);
-		measurementResults.add(result);
-		printInitializationToCsv(1, result, MeasurementType.MEASUREMENT, csvPathInitialization);
-		printInitializationToConsole(1, result, MeasurementType.MEASUREMENT);
-		printTransitionsToCsv(1, result, MeasurementType.MEASUREMENT, csvPathTransitions);
-		printTransitionsToConsole(1, result, MeasurementType.MEASUREMENT);
+		// The result is written out immediately and not kept, so that it cannot keep the model reachable.
+		var result = runMeasurement(config, 0);
+		printInitializationToCsv(0, result, MeasurementType.MEASUREMENT, csvPathInitialization);
+		printInitializationToConsole(0, result, MeasurementType.MEASUREMENT);
+		printTransitionsToCsv(0, result, MeasurementType.MEASUREMENT, csvPathTransitions);
+		printTransitionsToConsole(0, result, MeasurementType.MEASUREMENT);
 
 		return RefineryCli.EXIT_SUCCESS;
 	}
 
 	private MeasurementResult runMeasurement(RunConfiguration config, int randomSeed) {
+		var heapUsedBeforeRun = MeasureTransitionCommand.heapUsedAfterGc();
+		System.out.printf("Heap in use after GC before run: %d MiB%n", heapUsedBeforeRun / (1024 * 1024));
 		var timestamp = LocalDateTime.now().format(formatter);
 		var measurement = injector.getInstance(TrainBenchmarkAbstractModelCreator.class);
 
 		// Load the model
-		var loadingStartTime = System.nanoTime();
 		measurement.init(config.size(), config.scenario(), config.abstraction(), false);
-		var loadingEndTime = System.nanoTime();
-		var loadingTime = loadingEndTime - loadingStartTime;
+		var loadingTime = measurement.getInitTime();
 
 		// Run the transformation + recheck loop
 		measurement.transformAndRecheck(config.steps());
@@ -142,7 +141,8 @@ public class AbstractCommand implements Command {
 				timestamp,
 				config,
 				loadingTime,
-				measurement.getTransitionStats());
+				measurement.getTransitionStats(),
+				heapUsedBeforeRun);
 	}
 
 	private void printHeaderToCsv(List<String> header, String csvPath) throws IOException {
@@ -191,7 +191,8 @@ public class AbstractCommand implements Command {
 						String.valueOf(config.size()),
 						String.valueOf(config.steps()),
 						String.valueOf(iteration),
-						String.valueOf(result.initializationTime())
+						String.valueOf(result.initializationTime()),
+						String.valueOf(result.heapUsedAfterGcBeforeRun())
 				);
 	}
 
@@ -208,7 +209,7 @@ public class AbstractCommand implements Command {
 						String.valueOf(config.size()),
 						String.valueOf(config.steps()),
 						String.valueOf(iteration),
-						stats.activation().transition().transition().toString(),
+						stats.transitionName(),
 						String.valueOf(stats.modelSize()),
 						String.valueOf(stats.activationCountBefore()),
 						String.valueOf(stats.activationCountAfter()),

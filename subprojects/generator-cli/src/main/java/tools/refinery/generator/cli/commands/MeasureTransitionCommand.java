@@ -15,6 +15,7 @@ import tools.refinery.measurement.*;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.time.LocalDateTime;
@@ -26,12 +27,14 @@ import java.util.concurrent.TimeUnit;
 
 @Parameters(commandDescription = "Measure the generation of a model from a partial model")
 public class MeasureTransitionCommand implements Command {
-	String VERSION = "v2026-12-08-21-17";
+	String VERSION = "v2026-12-11-17-41";
 
 	DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
 
 	private int runs = 1;
-	private int warmupTime = 5;
+	private int warmupTime = 0;
+	private int warmupIterations = 5;
+	private int warmupSize = 0;
 	private int steps = 1;
 	private int size = 2;
 
@@ -51,7 +54,8 @@ public class MeasureTransitionCommand implements Command {
 			"size",
 			"steps",
 			"iteration",
-			"initializationTime"
+			"initializationTime",
+			"heapUsedAfterGcBeforeRun"
 	));
 
 	private final List<String> transitionsHeader = new ArrayList<>(Arrays.asList(
@@ -104,9 +108,22 @@ public class MeasureTransitionCommand implements Command {
 		this.abstraction = Abstraction.valueOf(abstraction.toUpperCase());
 	}
 
-	@Parameter(names = {"-warmuptime", "-w"}, description = "Warmup time in seconds (default: 5)")
+	@Parameter(names = {"-warmuptime", "-w"}, description = "Minimum warmup time in seconds, on top of the minimum " +
+			"number of warmup iterations (default: 0)")
 	public void setWarmupTime(int warmupTime) {
 		this.warmupTime = warmupTime;
+	}
+
+	@Parameter(names = {"-warmupiterations", "-wi"}, description = "Minimum number of discarded warmup iterations " +
+			"(default: 5)")
+	public void setWarmupIterations(int warmupIterations) {
+		this.warmupIterations = warmupIterations;
+	}
+
+	@Parameter(names = {"-warmupsize", "-ws"}, description = "Model size used for warmup iterations " +
+			"(default: same as -size)")
+	public void setWarmupSize(int warmupSize) {
+		this.warmupSize = warmupSize;
 	}
 
 	@Parameter(names = {"-output", "-o"}, description = "Output folder", required = true)
@@ -120,9 +137,10 @@ public class MeasureTransitionCommand implements Command {
 		injector = new ProblemStandaloneSetup().createInjectorAndDoEMFRegistration();
 
 		var config = new RunConfiguration(domain, scenario, abstraction, size, steps, runs);
-
-		var warmupResults = new ArrayList<MeasurementResult>();
-		var measurementResults = new ArrayList<MeasurementResult>();
+		// Warm up on the measured configuration itself (by default also at the measured size), so that the JIT
+		// compiles the same code paths with the same profile as in the measured iterations.
+		var warmupConfig = new RunConfiguration(domain, scenario, abstraction, warmupSize > 0 ? warmupSize : size,
+				steps, 1);
 
 		String csvPathInitializationWarmup = outputFolder + "/measurement_warmup_" + VERSION + "_" + timestamp +
 				"_init.csv";
@@ -149,45 +167,49 @@ public class MeasureTransitionCommand implements Command {
 			printHeaderToCsv(transitionsHeader, csvPathTransitions);
 		}
 
+		// Results are written out immediately and never kept, so that each iteration's model can be collected
+		// before the next one is built.
 		var warmupStart = System.currentTimeMillis();
-		var warmupIteration = 0;
-		while (System.currentTimeMillis() - warmupStart < TimeUnit.SECONDS.toMillis(warmupTime) || warmupIteration < 5) {
-
-			var warmupSize = domain == MeasurementDomain.STATECHART ? 20 : 2;
-			var warmupConfig = new RunConfiguration(domain, scenario, abstraction, warmupSize, 100, 1);
-			var result = runMeasurement(warmupConfig, warmupIteration++);
-			warmupResults.add(result);
-			printInitializationToCsv(warmupIteration, result, MeasurementType.WARMUP, csvPathInitializationWarmup);
-			printInitializationToConsole(warmupIteration, result, MeasurementType.WARMUP);
-			printTransitionsToCsv(warmupIteration, result, MeasurementType.WARMUP, csvPathTransitionsWarmup);
-			printTransitionsToConsole(warmupIteration, result, MeasurementType.WARMUP);
-
-			System.gc();
-			try {
-				Thread.sleep(2000);
-			} catch (InterruptedException e) {
-				throw new RuntimeException(e);
-			}
+		for (int i = 0; i < warmupIterations ||
+				System.currentTimeMillis() - warmupStart < TimeUnit.SECONDS.toMillis(warmupTime); i++) {
+			var result = runMeasurement(warmupConfig, i);
+			printInitializationToCsv(i, result, MeasurementType.WARMUP, csvPathInitializationWarmup);
+			printInitializationToConsole(i, result, MeasurementType.WARMUP);
+			printTransitionsToCsv(i, result, MeasurementType.WARMUP, csvPathTransitionsWarmup);
+			printTransitionsToConsole(i, result, MeasurementType.WARMUP);
 		}
 		for (int i = 0; i < config.runs(); i++) {
 			var result = runMeasurement(config, i);
-			measurementResults.add(result);
 			printInitializationToCsv(i, result, MeasurementType.MEASUREMENT, csvPathInitialization);
 			printInitializationToConsole(i, result, MeasurementType.MEASUREMENT);
 			printTransitionsToCsv(i, result, MeasurementType.MEASUREMENT, csvPathTransitions);
 			printTransitionsToConsole(i, result, MeasurementType.MEASUREMENT);
-
-			System.gc();
-			try {
-				Thread.sleep(2000);
-			} catch (InterruptedException e) {
-				throw new RuntimeException(e);
-			}
 		}
 		return RefineryCli.EXIT_SUCCESS;
 	}
 
+	/**
+	 * Runs a full garbage collection and returns the heap still in use afterwards. Called before every iteration:
+	 * if this value grows from iteration to iteration, something still references the model of an earlier one.
+	 */
+	static long heapUsedAfterGc() {
+		var memoryBean = ManagementFactory.getMemoryMXBean();
+		long used = Long.MAX_VALUE;
+		// Repeat until the used heap stops shrinking (bounded), as one System.gc() may not clear everything.
+		for (int i = 0; i < 5; i++) {
+			System.gc();
+			long current = memoryBean.getHeapMemoryUsage().getUsed();
+			if (current >= used) {
+				return current;
+			}
+			used = current;
+		}
+		return used;
+	}
+
 	private MeasurementResult runMeasurement(RunConfiguration config, int randomSeed) throws IOException {
+		var heapUsedBeforeRun = heapUsedAfterGc();
+		System.out.printf("Heap in use after GC before run: %d MiB%n", heapUsedBeforeRun / (1024 * 1024));
 		var timestamp = LocalDateTime.now().format(formatter);
 		MeasurementCase measurement;
 		switch (config.domain()) {
@@ -198,10 +220,8 @@ public class MeasureTransitionCommand implements Command {
 			default -> throw new IllegalArgumentException("Unknown domain: " + config.domain());
 		}
 		// Load the model
-		var loadingStartTime = System.nanoTime();
 		measurement.init(config.size(), config.scenario(), config.abstraction(), false);
-		var loadingEndTime = System.nanoTime();
-		var loadingTime = loadingEndTime - loadingStartTime;
+		var loadingTime = measurement.getInitTime();
 
 		// Run the transformation + recheck loop
 		measurement.transformAndRecheck(config.steps());
@@ -212,7 +232,8 @@ public class MeasureTransitionCommand implements Command {
 				timestamp,
 				config,
 				loadingTime,
-				measurement.getTransitionStats());
+				measurement.getTransitionStats(),
+				heapUsedBeforeRun);
 	}
 
 	private void printHeaderToCsv(List<String> header, String csvPath) throws IOException {
@@ -261,7 +282,8 @@ public class MeasureTransitionCommand implements Command {
 						String.valueOf(config.size()),
 						String.valueOf(config.steps()),
 						String.valueOf(iteration),
-						String.valueOf(result.initializationTime())
+						String.valueOf(result.initializationTime()),
+						String.valueOf(result.heapUsedAfterGcBeforeRun())
 				);
 	}
 
@@ -278,7 +300,7 @@ public class MeasureTransitionCommand implements Command {
 						String.valueOf(config.size()),
 						String.valueOf(config.steps()),
 						String.valueOf(iteration),
-						stats.activation().transition().transition().toString(),
+						stats.transitionName(),
 						String.valueOf(stats.modelSize()),
 						String.valueOf(stats.activationCountBefore()),
 						String.valueOf(stats.activationCountAfter()),

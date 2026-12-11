@@ -12,9 +12,14 @@ public record MeasuredTransitionRule(Transition transition, TransitionType trans
 	public record TransitionTimes(long transitionTime, long propagationTime, long flushTime) {
 	}
 
-	public record TransitionStats(Activation activation,
+	public record TransitionStats(String transitionName, Tuple tuple,
 								  TransitionTimes transitionTimes, int modelSize,
 								  int activationCountBefore, int activationCountAfter, int changeSize) {
+		public TransitionStats(Activation activation, TransitionTimes transitionTimes, int modelSize,
+							   int activationCountBefore, int activationCountAfter, int changeSize) {
+			this(activation.transition().transition().toString(), activation.tuple(), transitionTimes, modelSize,
+					activationCountBefore, activationCountAfter, changeSize);
+		}
 	}
 
 	public boolean fire(Tuple tuple) {
