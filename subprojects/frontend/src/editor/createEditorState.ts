@@ -71,7 +71,10 @@ export default function createEditorState(
     extensions: [
       autocompletion({
         activateOnTyping: true,
-        override: [(context) => store.contentAssist(context)],
+        override: [
+          (context) => store.contentAssist(context),
+          (context) => store.traceContentAssist(context),
+        ],
       }),
       hoverTooltip((_editorView, pos) => store.hoverTooltip(pos)),
       closeBrackets(),

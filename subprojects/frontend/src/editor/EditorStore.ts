@@ -43,6 +43,7 @@ import type DialogStore from '../dialog/DialogStore';
 import GraphStore, { type Visibility } from '../graph/GraphStore';
 import type ThemeStore from '../theme/ThemeStore';
 import TraceStore, { selectInsertedStep } from '../trace/TraceStore';
+import traceCompletion from '../trace/traceCompletion';
 import getLogger from '../utils/getLogger';
 import type XtextClient from '../xtext/XtextClient';
 import type { BackendConfigWithDefaults } from '../xtext/fetchBackendConfig';
@@ -414,6 +415,10 @@ export default class EditorStore {
       return null;
     }
     return this.client.contentAssist(context);
+  }
+
+  traceContentAssist(context: CompletionContext): CompletionResult | null {
+    return traceCompletion(context, this.trace.result?.activations);
   }
 
   async hoverTooltip(pos: number): Promise<Tooltip | null> {

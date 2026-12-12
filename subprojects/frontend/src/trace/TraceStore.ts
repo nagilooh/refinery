@@ -20,7 +20,7 @@ export interface TraceStepInsertion {
   stepFrom: number;
 }
 
-function findTraceBody(state: EditorState): SyntaxNode | undefined {
+export function findTraceBody(state: EditorState): SyntaxNode | undefined {
   const tree = syntaxTree(state);
   let traceBody: SyntaxNode | undefined;
   for (
