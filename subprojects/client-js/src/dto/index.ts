@@ -10,3 +10,4 @@ export * from './OutputFormats';
 export * from './ProblemInput';
 export * as RefineryResult from './RefineryResult';
 export * from './Scope';
+export * from './TraceOutput';

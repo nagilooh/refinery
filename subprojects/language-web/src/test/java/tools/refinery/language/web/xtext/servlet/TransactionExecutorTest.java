@@ -13,12 +13,16 @@ import org.eclipse.xtext.testing.extensions.InjectionExtension;
 import org.eclipse.xtext.web.server.model.DocumentStateResult;
 import org.eclipse.xtext.web.server.syntaxcoloring.HighlightingResult;
 import org.eclipse.xtext.web.server.validation.ValidationResult;
+import org.hamcrest.Matchers;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
+import tools.refinery.generator.trace.TraceJson;
+import tools.refinery.language.web.api.dto.RefineryResponse;
+import tools.refinery.language.web.api.dto.SemanticsSuccessResult;
 import tools.refinery.language.web.semantics.SemanticsService;
 import tools.refinery.language.web.tests.AwaitTerminationExecutorServiceProvider;
 import tools.refinery.language.web.tests.DelegatingExecutorServiceProvider;
@@ -27,6 +31,7 @@ import tools.refinery.language.web.xtext.server.ResponseHandler;
 import tools.refinery.language.web.xtext.server.ResponseHandlerException;
 import tools.refinery.language.web.xtext.server.TransactionExecutor;
 import tools.refinery.language.web.xtext.server.message.XtextWebOkResponse;
+import tools.refinery.language.web.xtext.server.message.XtextWebPushMessage;
 import tools.refinery.language.web.xtext.server.message.XtextWebRequest;
 import tools.refinery.language.web.xtext.server.message.XtextWebResponse;
 
@@ -113,6 +118,47 @@ class TransactionExecutorTest {
 		verify(responseHandler, times(4)).onResponse(captor.capture());
 		var newStateId = getStateId("bar", captor.getAllValues().get(0));
 		assertHighlightingResponse(newStateId, captor.getAllValues().get(1));
+	}
+
+	@Test
+	void traceSemanticsTest() throws ResponseHandlerException {
+		var traceProblem = """
+				import builtin::strategy.
+
+				class Car.
+
+				pred canSee(Car a, Car b).
+
+				transition rule foo(Car c1, @new c2) <->
+					!canSee(c1, _)
+				==>
+					Car(c2),
+					canSee(c1, c2).
+
+				Car(car1).
+				default !canSee(*, *).
+
+				trace {
+					foo(car1, car2).
+				}
+				""";
+		var responseHandler = sendRequestAndWaitForAllResponses(new XtextWebRequest("foo", Map.of("resource",
+				RESOURCE_NAME, "serviceType", "update", "fullText", traceProblem)));
+		var captor = newCaptor();
+		verify(responseHandler, times(4)).onResponse(captor.capture());
+		var semanticsResponse = captor.getAllValues().get(3);
+		assertThat(semanticsResponse, hasProperty("service", equalTo("semantics")));
+		var pushData = ((XtextWebPushMessage) semanticsResponse).getPushData();
+		assertThat(pushData, instanceOf(RefineryResponse.Success.class));
+		var result = (SemanticsSuccessResult) ((RefineryResponse.Success) pushData).value();
+		assertThat(result.issues(), Matchers.empty());
+		var trace = result.trace();
+		assertThat(trace, notNullValue());
+		assertThat(trace.steps().stream().map(TraceJson.Step::status).toList(), Matchers.contains("fired"));
+		assertThat(trace.activations().stream().map(TraceJson.Activation::text).toList(),
+				Matchers.contains("foo(car2, car3)."));
+		var nodeNames = result.json().nodes().stream().map(node -> node.simpleName()).toList();
+		assertThat(nodeNames, hasItem("car2"));
 	}
 
 	@Test

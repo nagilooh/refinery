@@ -81,6 +81,9 @@ statement {
   ScopeDeclaration {
     kw<"scope"> sep<",", ScopeElement> "."
   } |
+  TraceBlock {
+    ckw<"trace"> TraceBody { "{" TraceStep* "}" }
+  } |
   AnnotationDeclaration {
     AnnotationKeyword kw<"pred"> AnnotationName ParameterList<Parameter> "."
   } |
@@ -185,6 +188,8 @@ AssertionAction {
 }
 
 AssertionArgument { NodeName | StarArgument }
+
+TraceStep { RuleName ParameterList<NodeName> "." }
 
 AssertionActionArgument { VariableName | StarArgument }
 

@@ -12,6 +12,7 @@ import { useState } from 'react';
 import { useResizeDetector } from 'react-resize-detector';
 
 import { useRootStore } from '../RootStoreProvider';
+import TraceStepsPanel from '../trace/TraceStepsPanel';
 
 import AnalysisErrorNotification from './AnalysisErrorNotification';
 import ConnectionStatusNotification from './ConnectionStatusNotification';
@@ -73,6 +74,7 @@ export default observer(function EditorPane(): React.ReactElement {
           flexGrow: 1,
           flexShrink: 1,
           overflow: 'auto',
+          minHeight: 0,
         }}
       >
         {editorStore === undefined ? (
@@ -86,6 +88,9 @@ export default observer(function EditorPane(): React.ReactElement {
           </>
         )}
       </Box>
+      {editorStore?.trace.panelOpen && (
+        <TraceStepsPanel traceStore={editorStore.trace} />
+      )}
     </Stack>
   );
 });

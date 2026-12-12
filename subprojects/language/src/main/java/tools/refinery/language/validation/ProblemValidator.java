@@ -37,7 +37,7 @@ import java.util.*;
  * See
  * <a href="https://www.eclipse.org/Xtext/documentation/303_runtime_concepts.html#validation">...</a>
  */
-@ComposedChecks(validators = {ProblemAnnotationValidator.class})
+@ComposedChecks(validators = {ProblemAnnotationValidator.class, TraceValidator.class})
 public class ProblemValidator extends AbstractProblemValidator {
 	private static final String ISSUE_PREFIX = "tools.refinery.language.validation.ProblemValidator.";
 	public static final String INVALID_NAME_ISSUE = ISSUE_PREFIX + "INVALID_NAME";

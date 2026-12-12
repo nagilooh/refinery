@@ -36,6 +36,7 @@ export default class SemanticsService {
       if (result.result === 'success') {
         const { value } = result;
         this.validationService.setSemanticsIssues(value.issues);
+        this.store.trace.setResult(value.trace);
         if (value.json === undefined) {
           this.store.setSemanticsError('Internal error', true);
         } else {

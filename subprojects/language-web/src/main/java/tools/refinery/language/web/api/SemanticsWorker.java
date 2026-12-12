@@ -87,6 +87,8 @@ public class SemanticsWorker extends ScheduledWorker<SemanticsRequest> {
 		var request = getRequest();
 		boolean jsonEnabled = request.getFormat().getJson().isEnabled();
 		var json = jsonEnabled ? outputSerializer.savePartialInterpretation(semantics) : null;
-		setResponse(new RefineryResponse.Success(new SemanticsSuccessResult(issues, json)));
+		boolean traceEnabled = request.getFormat().getTrace().isEnabled();
+		var trace = traceEnabled ? outputSerializer.saveTrace(semantics) : null;
+		setResponse(new RefineryResponse.Success(new SemanticsSuccessResult(issues, json, trace)));
 	}
 }

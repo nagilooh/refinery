@@ -41,6 +41,9 @@ public class ProblemDerivedStateComputer implements IDerivedStateComputer {
 	@Inject
 	private DerivedVariableComputer derivedVariableComputer;
 
+	@Inject
+	private TraceNodeInstaller traceNodeInstaller;
+
 	@Override
 	public void installDerivedState(DerivedStateAwareResource resource, boolean preLinkingPhase) {
 		var problem = getProblem(resource);
@@ -68,6 +71,7 @@ public class ProblemDerivedStateComputer implements IDerivedStateComputer {
 			return;
 		}
 		installDerivedNodes(problem);
+		traceNodeInstaller.installTraceNodes(problem);
 		derivedVariableComputer.installDerivedVariables(problem);
 	}
 
@@ -318,6 +322,7 @@ public class ProblemDerivedStateComputer implements IDerivedStateComputer {
 				predicateDefinitionsWithComputedValue, functionDefinitionsWithComputedValue,
 				functionDefinitionsWithDomainPredicate, ruleDefinitionsWithDomainPredicate);
 		derivedVariableComputer.discardDerivedVariables(problem);
+		traceNodeInstaller.discardTraceNodes(problem);
 	}
 
 	protected Adapter getOrInstallAdapter(Resource resource) {

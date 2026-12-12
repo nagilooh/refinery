@@ -15,6 +15,8 @@ import org.eclipse.xtext.validation.CheckType;
 import org.eclipse.xtext.validation.FeatureBasedDiagnostic;
 import org.eclipse.xtext.validation.IDiagnosticConverter;
 import org.eclipse.xtext.validation.Issue;
+import tools.refinery.generator.trace.TraceResult;
+import tools.refinery.generator.trace.TraceStepStatus;
 import tools.refinery.language.model.problem.Problem;
 import tools.refinery.language.model.problem.RuleDefinition;
 import tools.refinery.language.model.problem.ScopeDeclaration;
@@ -27,6 +29,7 @@ import tools.refinery.store.reasoning.scope.ScopePropagator;
 import tools.refinery.store.reasoning.translator.TranslationException;
 import tools.refinery.store.reasoning.translator.multiobject.MultiObjectTranslator;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @Singleton
@@ -35,6 +38,8 @@ public class RefineryDiagnostics {
 	public static final String TRANSLATION_ERROR = PREFIX + "TRANSLATION_ERROR";
 	public static final String PROPAGATION_ERROR = PREFIX + "PROPAGATION_ERROR";
 	public static final String CONCRETIZATION_ERROR = PREFIX + "CONCRETIZATION_ERROR";
+	public static final String TRACE_STEP_ERROR = PREFIX + "TRACE_STEP_ERROR";
+	public static final String TRACE_STEP_SKIPPED = PREFIX + "TRACE_STEP_SKIPPED";
 
 	@Inject
 	private IDiagnosticConverter diagnosticConverter;
@@ -144,6 +149,27 @@ public class RefineryDiagnostics {
 					})
 					.toList();
 		}
+	}
+
+	/**
+	 * Converts the steps of a {@code trace} that did not fire into issues on the corresponding trace lines.
+	 *
+	 * @param traceResult The result of replaying the trace.
+	 * @return An error for the first step that did not fire, and a warning for each step after it.
+	 */
+	public List<Issue> convertTraceIssues(TraceResult traceResult) {
+		var issues = new ArrayList<Issue>();
+		for (var stepResult : traceResult.steps()) {
+			var status = stepResult.status();
+			if (status == TraceStepStatus.FIRED) {
+				continue;
+			}
+			int severity = status == TraceStepStatus.SKIPPED ? Diagnostic.WARNING : Diagnostic.ERROR;
+			var code = status == TraceStepStatus.SKIPPED ? TRACE_STEP_SKIPPED : TRACE_STEP_ERROR;
+			var message = stepResult.message() == null ? "Trace step did not fire." : stepResult.message();
+			issues.addAll(convertIssues(List.of(stepResult.step()), message, severity, code));
+		}
+		return issues;
 	}
 
 	private static Severity translateSeverity(int severity) {

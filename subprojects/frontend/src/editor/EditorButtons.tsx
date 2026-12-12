@@ -12,6 +12,7 @@ import FormatListNumberedIcon from '@mui/icons-material/FormatListNumbered';
 import FormatPaintIcon from '@mui/icons-material/FormatPaint';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import LooksIcon from '@mui/icons-material/Looks';
+import PlaylistPlayIcon from '@mui/icons-material/PlaylistPlay';
 import RedoIcon from '@mui/icons-material/Redo';
 import SaveIcon from '@mui/icons-material/Save';
 import SaveAsIcon from '@mui/icons-material/SaveAs';
@@ -156,6 +157,16 @@ export default observer(function EditorButtons({
             value="show-lint-panel"
           >
             {getLintIcon(editorStore?.delayedErrors?.highestDiagnosticLevel)}
+          </ToggleButton>
+        </MuiTooltip>
+        <MuiTooltip title="Fire steps">
+          <ToggleButton
+            selected={editorStore?.trace.panelOpen ?? false}
+            disabled={editorStore === undefined}
+            onClick={() => editorStore?.trace.togglePanel()}
+            value="show-trace-steps"
+          >
+            <PlaylistPlayIcon fontSize="small" />
           </ToggleButton>
         </MuiTooltip>
       </ToggleButtonGroup>

@@ -5,6 +5,8 @@
  */
 package tools.refinery.generator;
 
+import tools.refinery.generator.trace.TraceActivation;
+import tools.refinery.generator.trace.TraceResult;
 import tools.refinery.language.model.problem.Problem;
 import tools.refinery.language.semantics.ProblemTrace;
 import tools.refinery.language.semantics.metadata.NodesMetadata;
@@ -29,6 +31,24 @@ public interface ModelFacade extends AutoCloseable {
 	Model getModel();
 
 	ModelFacadeResult getInitializationResult();
+
+	/**
+	 * Gets the result of replaying the {@code trace} block of the problem on the initial model.
+	 *
+	 * @return The result of each trace step, or {@link TraceResult#EMPTY} if the problem has no trace.
+	 */
+	TraceResult getTraceResult();
+
+	/**
+	 * Lists the transition and decision rule activations that may fire in the current state of the model.
+	 * <p>
+	 * Each activation can be appended to the {@code trace} block of the problem as a new step.
+	 * </p>
+	 *
+	 * @param limit The maximal number of activations to return.
+	 * @return The enabled activations.
+	 */
+	List<TraceActivation> getEnabledTraceActivations(int limit);
 
 	void throwIfInitializationFailed();
 

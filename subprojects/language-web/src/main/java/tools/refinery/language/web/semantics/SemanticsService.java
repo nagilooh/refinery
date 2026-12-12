@@ -73,6 +73,9 @@ public class SemanticsService extends AbstractCachedService<RefineryResponse> {
 		var sourceFormat = new SourceOutputFormat();
 		sourceFormat.setEnabled(concretize);
 		outputFormats.setSource(sourceFormat);
+		var traceFormat = new TraceOutputFormat();
+		traceFormat.setEnabled(true);
+		outputFormats.setTrace(traceFormat);
 		request.setFormat(outputFormats);
 		return request;
 	}

@@ -20,6 +20,7 @@ import {
   ProblemInput,
   RefineryResult,
   Scope,
+  TraceOutput,
 } from './dto';
 
 export const GenerateInput = z.object({
@@ -90,6 +91,7 @@ export type SemanticsInput = z.input<typeof SemanticsInput>;
 export const SemanticsSuccessResult = z.object({
   issues: Issue.array(),
   json: JsonOutput.optional(),
+  trace: TraceOutput.optional(),
 });
 
 export type SemanticsSuccessResult = z.output<typeof SemanticsSuccessResult>;

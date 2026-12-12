@@ -11,6 +11,7 @@ import tools.refinery.language.model.problem.Problem;
 import tools.refinery.language.semantics.TracedException;
 import tools.refinery.store.dse.propagation.PropagationAdapter;
 import tools.refinery.store.dse.transition.DesignSpaceExplorationAdapter;
+import tools.refinery.store.transition.system.TransitionSystemAdapter;
 import tools.refinery.store.model.ModelStore;
 import tools.refinery.store.query.interpreter.QueryInterpreterAdapter;
 import tools.refinery.store.reasoning.ReasoningAdapter;
@@ -74,6 +75,7 @@ public final class ModelGeneratorFactory extends ModelFacadeFactory<ModelGenerat
 				.with(StateCoderAdapter.builder()
 						.stateCodeCalculatorFactory(getStateCodeCalculatorFactory()))
 				.with(DesignSpaceExplorationAdapter.builder())
+				.with(TransitionSystemAdapter.builder())
 				.with(ReasoningAdapter.builder()
 						.requiredInterpretations(getRequiredInterpretations()));
 		try {

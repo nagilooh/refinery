@@ -32,7 +32,7 @@ const parserWithMetadata = parser.configure({
     styleTags({
       LineComment: t.lineComment,
       BlockComment: t.blockComment,
-      'module problem class enum pred scope': t.definitionKeyword,
+      'module problem class enum pred scope trace': t.definitionKeyword,
       'import as declare atom multi': t.definitionKeyword,
       'datatype aggregator primitive theory': t.definitionKeyword,
       'AnnotationKeyword/#': t.definitionKeyword,
@@ -80,6 +80,7 @@ const parserWithMetadata = parser.configure({
     foldNodeProp.add({
       ClassBody: foldInside,
       EnumBody: foldInside,
+      TraceBody: foldInside,
       ParameterList: foldInside,
       PredicateBody: foldInside,
       FunctionBody: foldInside,

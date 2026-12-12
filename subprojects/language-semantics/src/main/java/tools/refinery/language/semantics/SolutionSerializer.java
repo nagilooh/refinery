@@ -136,7 +136,8 @@ public class SolutionSerializer {
 	}
 
 	private static boolean shouldRemoveStatement(Statement statement) {
-		return statement instanceof Assertion || statement instanceof ScopeDeclaration;
+		return statement instanceof Assertion || statement instanceof ScopeDeclaration ||
+				statement instanceof TraceBlock;
 	}
 
 	private void removeNonExistentImplicitNodes() {

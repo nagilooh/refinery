@@ -7,12 +7,14 @@ package tools.refinery.language.web.api.util;
 
 import com.google.inject.Inject;
 import com.google.inject.Singleton;
+import org.eclipse.xtext.validation.Issue;
 import org.eclipse.xtext.web.server.validation.ValidationResult;
 import tools.refinery.generator.ModelFacade;
 import tools.refinery.generator.ModelFacadeResult;
 import tools.refinery.generator.RefineryDiagnostics;
 import tools.refinery.generator.json.PartialModel2Json;
 import tools.refinery.generator.json.PartialModelJson;
+import tools.refinery.generator.trace.TraceJson;
 import tools.refinery.language.web.api.dto.RefineryResponse;
 import tools.refinery.store.reasoning.ReasoningAdapter;
 import tools.refinery.store.util.CancellationToken;
@@ -20,6 +22,7 @@ import tools.refinery.store.util.CancellationToken;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -82,12 +85,21 @@ public class OutputSerializer {
 	}
 
 	public List<ValidationResult.Issue> getIssues(ModelFacade facade) {
+		var trace = facade.getProblemTrace();
+		var errors = new ArrayList<Issue>();
 		var initializationResult = facade.getInitializationResult();
-		if (!(initializationResult instanceof ModelFacadeResult.Rejected rejectedResult)) {
+		if (initializationResult instanceof ModelFacadeResult.Rejected rejectedResult) {
+			errors.addAll(refineryDiagnostics.convertIssues(rejectedResult, trace));
+		}
+		errors.addAll(refineryDiagnostics.convertTraceIssues(facade.getTraceResult()));
+		if (errors.isEmpty()) {
 			return List.of();
 		}
-		var trace = facade.getProblemTrace();
-		var errors = refineryDiagnostics.convertIssues(rejectedResult, trace);
 		return RefineryResponse.InvalidProblem.translateIssues(errors, trace.getProblem().eResource().getURI());
+	}
+
+	public TraceJson saveTrace(ModelFacade facade) {
+		checkCancelled();
+		return TraceJson.of(facade);
 	}
 }

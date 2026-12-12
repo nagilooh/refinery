@@ -8,8 +8,10 @@ package tools.refinery.language.web.api.dto;
 import org.eclipse.xtext.web.server.validation.ValidationResult;
 import org.jetbrains.annotations.Nullable;
 import tools.refinery.generator.json.PartialModelJson;
+import tools.refinery.generator.trace.TraceJson;
 
 import java.util.List;
 
-public record SemanticsSuccessResult(List<ValidationResult.Issue> issues, @Nullable PartialModelJson json) {
+public record SemanticsSuccessResult(List<ValidationResult.Issue> issues, @Nullable PartialModelJson json,
+									 @Nullable TraceJson trace) {
 }

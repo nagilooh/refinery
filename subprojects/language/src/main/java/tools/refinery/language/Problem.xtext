@@ -16,7 +16,7 @@ enum ModuleKind:
 	PROBLEM="problem" | MODULE="module";
 
 Statement:
-	ImportStatement | Assertion | AnnotatedStatement | ScopeDeclaration | TopLevelAnnotation;
+	ImportStatement | Assertion | AnnotatedStatement | ScopeDeclaration | TopLevelAnnotation | TraceBlock;
 
 AnnotatedStatement returns Statement:
 	AnnotationContainer
@@ -299,6 +299,16 @@ enum ShortLogicValue returns LogicValue:
 ShortLogicConstant returns LogicConstant:
 	{LogicConstant} logicValue=ShortLogicValue?;
 
+TraceBlock:
+	{TraceBlock} "trace" "{" steps+=TraceStep* "}";
+
+TraceStep:
+	rule=[RuleDefinition|QualifiedName]
+	"(" (arguments+=TraceArgument ("," arguments+=TraceArgument)*)? ")" ".";
+
+TraceArgument:
+	node=[Node|QualifiedName];
+
 ScopeDeclaration:
 	"scope" typeScopes+=TypeScope ("," typeScopes+=TypeScope)* ".";
 
@@ -341,7 +351,7 @@ NonContainmentIdentifier:
 	ID | QUOTED_ID | "as" | "atom" | "multi" | "problem" | "module" |
 	"datatype" | "aggregator" | "primitive" |
 	"decision" | "propagation" | "concretization" | "transition" |
-	"shadow" | "assert" | "theory" | "using";
+	"shadow" | "assert" | "theory" | "using" | "trace";
 
 Integer returns ecore::EBigInteger:
 	INT;

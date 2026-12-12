@@ -10,10 +10,14 @@ import tools.refinery.generator.ConsistencyCheckResult;
 import tools.refinery.generator.ModelFacade;
 import tools.refinery.generator.ModelFacadeResult;
 import tools.refinery.generator.RefineryDiagnostics;
+import tools.refinery.generator.trace.TraceActivation;
+import tools.refinery.generator.trace.TraceExecutor;
+import tools.refinery.generator.trace.TraceResult;
 import tools.refinery.language.model.problem.Problem;
 import tools.refinery.language.semantics.ProblemTrace;
 import tools.refinery.language.semantics.TracedException;
 import tools.refinery.language.semantics.metadata.MetadataCreator;
+import tools.refinery.language.semantics.metadata.NodeKind;
 import tools.refinery.language.semantics.metadata.NodesMetadata;
 import tools.refinery.language.semantics.metadata.RelationMetadata;
 import tools.refinery.language.utils.ProblemUtil;
@@ -34,8 +38,11 @@ import tools.refinery.store.reasoning.seed.PropagatedModel;
 import tools.refinery.store.reasoning.translator.TranslationException;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.IntFunction;
 
 public abstract class ModelFacadeImpl implements ModelFacade {
 	private final ProblemTrace problemTrace;
@@ -45,6 +52,7 @@ public abstract class ModelFacadeImpl implements ModelFacade {
 	private final ReasoningAdapter reasoningAdapter;
 	private final Provider<MetadataCreator> metadataCreatorProvider;
 	private final RefineryDiagnostics diagnostics;
+	private final TraceResult traceResult;
 
 	protected ModelFacadeImpl(Args args) {
 		problemTrace = args.problemTrace();
@@ -57,6 +65,7 @@ public abstract class ModelFacadeImpl implements ModelFacade {
 			var propagationResult = propagatedModel.propagationResult();
 			var createInitialModelResult = propagationResult instanceof PropagationRejectedResult rejectedResult ?
 					new ModelFacadeResult.PropagationRejected(rejectedResult) : ModelFacadeResult.SUCCESS;
+			traceResult = createInitialModelResult.isRejected() ? TraceResult.EMPTY : executeTrace(theModel);
 			initializationResult = afterPropagation(theModel, createInitialModelResult);
 			reasoningAdapter = theModel.getAdapter(ReasoningAdapter.class);
 		} catch (RuntimeException e) {
@@ -65,6 +74,15 @@ public abstract class ModelFacadeImpl implements ModelFacade {
 			throw e;
 		}
 		model = theModel;
+	}
+
+	private TraceResult executeTrace(Model theModel) {
+		var traceBlock = TraceExecutor.findTraceBlock(problemTrace.getProblem());
+		if (traceBlock.isEmpty() || traceBlock.get().getSteps().isEmpty()) {
+			return TraceResult.EMPTY;
+		}
+		var executor = new TraceExecutor(problemTrace, theModel, getConcreteness());
+		return executor.execute(traceBlock.get());
 	}
 
 	private PropagatedModel getPropagatedModel(Args args) {
@@ -123,6 +141,36 @@ public abstract class ModelFacadeImpl implements ModelFacade {
 	}
 
 	@Override
+	public TraceResult getTraceResult() {
+		return traceResult;
+	}
+
+	@Override
+	public List<TraceActivation> getEnabledTraceActivations(int limit) {
+		var nodesMetadata = getNodesMetadata().list();
+		var namedNodeIds = new HashSet<Integer>();
+		problemTrace.getNodeTrace().forEachValue(namedNodeIds::add);
+		namedNodeIds.addAll(traceResult.createdNodes().values());
+		var usedNames = new HashSet<String>();
+		for (var nodeMetadata : nodesMetadata) {
+			usedNames.add(nodeMetadata.simpleName());
+		}
+		for (var node : traceResult.createdNodes().keySet()) {
+			usedNames.add(node.getName());
+		}
+		IntFunction<String> nodeNames = nodeId -> {
+			if (!namedNodeIds.contains(nodeId) || nodeId < 0 || nodeId >= nodesMetadata.size()) {
+				return null;
+			}
+			var nodeMetadata = nodesMetadata.get(nodeId);
+			// Steps can't refer to multi-objects, because they stand for a set of nodes.
+			return nodeMetadata.kind() == NodeKind.MULTI ? null : nodeMetadata.simpleName();
+		};
+		var executor = new TraceExecutor(problemTrace, model, getConcreteness());
+		return executor.getEnabledActivations(nodeNames, usedNames, limit);
+	}
+
+	@Override
 	public ModelFacadeResult getInitializationResult() {
 		return initializationResult;
 	}
@@ -155,6 +203,14 @@ public abstract class ModelFacadeImpl implements ModelFacade {
 	protected MetadataCreator getMetadataCreator() {
 		var metadataCreator = metadataCreatorProvider.get();
 		metadataCreator.setProblemTrace(problemTrace);
+		var createdNodes = traceResult.createdNodes();
+		if (!createdNodes.isEmpty()) {
+			var names = new HashMap<Integer, String>(createdNodes.size());
+			for (var entry : createdNodes.entrySet()) {
+				names.put(entry.getValue(), entry.getKey().getName());
+			}
+			metadataCreator.setAdditionalNodeNames(names);
+		}
 		return metadataCreator;
 	}
 

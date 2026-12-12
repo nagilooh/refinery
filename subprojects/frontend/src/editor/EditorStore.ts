@@ -42,6 +42,7 @@ import type RefineryContextBridge from '../RefineryContextBridge';
 import type DialogStore from '../dialog/DialogStore';
 import GraphStore, { type Visibility } from '../graph/GraphStore';
 import type ThemeStore from '../theme/ThemeStore';
+import TraceStore, { selectInsertedStep } from '../trace/TraceStore';
 import getLogger from '../utils/getLogger';
 import type XtextClient from '../xtext/XtextClient';
 import type { BackendConfigWithDefaults } from '../xtext/fetchBackendConfig';
@@ -81,6 +82,8 @@ export default class EditorStore {
   readonly lintPanel: LintPanelStore;
 
   readonly delayedErrors: EditorErrors;
+
+  readonly trace: TraceStore;
 
   disposed = false;
 
@@ -158,6 +161,18 @@ export default class EditorStore {
           onError,
         );
     this.delayedErrors = new EditorErrors(this);
+    this.trace = new TraceStore(
+      () => this.state,
+      (insertion, stepLength) => {
+        this.dispatch({
+          changes: { from: insertion.from, insert: insertion.insert },
+          selection: selectInsertedStep(insertion, stepLength),
+          scrollIntoView: true,
+          userEvent: 'input.trace',
+        });
+        this.view?.focus();
+      },
+    );
     this.searchPanel = new SearchPanelStore(this);
     this.lintPanel = new LintPanelStore(this);
     (async () => {
@@ -220,6 +235,7 @@ export default class EditorStore {
       view: observable.ref,
       searchPanel: false,
       lintPanel: false,
+      trace: false,
       contentAssist: false,
       hoverTooltip: false,
       goToDefinition: false,

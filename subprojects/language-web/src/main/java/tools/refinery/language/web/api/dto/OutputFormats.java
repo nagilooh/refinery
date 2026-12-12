@@ -17,6 +17,10 @@ public final class OutputFormats {
 	@Valid
 	private SourceOutputFormat source = new SourceOutputFormat();
 
+	@NotNull
+	@Valid
+	private TraceOutputFormat trace = new TraceOutputFormat();
+
 	public JsonOutputFormat getJson() {
 		return json;
 	}
@@ -31,5 +35,13 @@ public final class OutputFormats {
 
 	public void setSource(SourceOutputFormat source) {
 		this.source = source;
+	}
+
+	public TraceOutputFormat getTrace() {
+		return trace;
+	}
+
+	public void setTrace(TraceOutputFormat trace) {
+		this.trace = trace;
 	}
 }

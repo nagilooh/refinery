@@ -139,7 +139,8 @@ public class ProblemResourceDescriptionStrategy extends DefaultResourceDescripti
 			return false;
 		}
 		if (eObject instanceof Node node) {
-			return !ProblemUtil.isImplicitNode(node);
+			// Nodes created by trace steps are only visible to later steps of the same trace.
+			return !ProblemUtil.isImplicitNode(node) && !ProblemUtil.isTraceNode(node);
 		}
 		return true;
 	}

@@ -92,6 +92,26 @@ public class ProblemFormatter extends AbstractJavaFormatter {
 		}
 	}
 
+	protected void format(TraceBlock traceBlock, IFormattableDocument doc) {
+		surroundNewLines(doc, traceBlock, this::twoNewLines);
+		var region = regionFor(traceBlock);
+		doc.prepend(region.keyword("{"), this::oneSpace);
+		doc.append(region.keyword("{"), it -> it.setNewLines(1, 1, 2));
+		doc.prepend(region.keyword("}"), it -> it.setNewLines(1, 1, 2));
+		doc.interior(region.keyword("{"), region.keyword("}"), IHiddenRegionFormatter::indent);
+		for (var step : traceBlock.getSteps()) {
+			doc.append(step, it -> it.setNewLines(1, 1, 2));
+			doc.format(step);
+		}
+	}
+
+	protected void format(TraceStep traceStep, IFormattableDocument doc) {
+		var region = regionFor(traceStep);
+		doc.append(region.feature(ProblemPackage.Literals.TRACE_STEP__RULE), this::noSpace);
+		formatParenthesizedList(region, doc);
+		doc.prepend(region.keyword("."), this::noSpace);
+	}
+
 	protected void format(ReferenceDeclaration referenceDeclaration, IFormattableDocument doc) {
 		var region = regionFor(referenceDeclaration);
 		doc.append(region.feature(ProblemPackage.Literals.REFERENCE_DECLARATION__KIND), this::oneSpace);

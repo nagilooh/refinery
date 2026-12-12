@@ -27,10 +27,17 @@ export const SourceOutputFormat = OutputFormat;
 
 export type SourceOutputFormat = z.infer<typeof SourceOutputFormat>;
 
+export const TraceOutputFormat = z.object({
+  enabled: z.boolean().default(false),
+});
+
+export type TraceOutputFormat = z.infer<typeof TraceOutputFormat>;
+
 export const OutputFormats = z
   .object({
     json: JsonOutputFormat.prefault({}),
     source: SourceOutputFormat.prefault({}),
+    trace: TraceOutputFormat.prefault({}),
   })
   .prefault({});
 

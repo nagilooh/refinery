@@ -88,6 +88,8 @@ public class ConcretizeWorker extends ScheduledWorker<SemanticsRequest> {
 		var json = jsonEnabled ? outputSerializer.savePartialInterpretation(semantics) : null;
 		boolean sourceEnabled = request.getFormat().getSource().isEnabled();
 		var source = sourceEnabled ? outputSerializer.saveSource(semantics) : null;
-		setResponse(new RefineryResponse.Success(new ConcretizeSuccessResult(issues, json, source)));
+		boolean traceEnabled = request.getFormat().getTrace().isEnabled();
+		var trace = traceEnabled ? outputSerializer.saveTrace(semantics) : null;
+		setResponse(new RefineryResponse.Success(new ConcretizeSuccessResult(issues, json, source, trace)));
 	}
 }

@@ -19,6 +19,7 @@ import tools.refinery.language.annotations.internal.TypedAnnotationContext;
 import tools.refinery.language.model.problem.*;
 
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 
 /**
@@ -39,6 +40,10 @@ public class ProblemScopeProvider extends AbstractProblemScopeProvider {
 			var rule = EcoreUtil2.getContainerOfType(context, RuleDefinition.class);
 			var scope = super.getScope(context, reference);
 			return rule == null ? getNodesScope(context, scope) : getVariableScope(context, scope);
+		}
+		if (reference == ProblemPackage.Literals.TRACE_ARGUMENT__NODE) {
+			var scope = super.getScope(context, reference);
+			return getTraceNodesScope(context, getNodesScope(context, scope));
 		}
 		if (reference == ProblemPackage.Literals.VARIABLE_OR_NODE_EXPR__ELEMENT) {
 			return getVariableOrNodeElementScope(context);
@@ -62,6 +67,31 @@ public class ProblemScopeProvider extends AbstractProblemScopeProvider {
 			return delegateScope;
 		}
 		return Scopes.scopeFor(problem.getNodes(), delegateScope);
+	}
+
+	/**
+	 * Arguments of a trace step may refer to nodes created by the same or an earlier step of the trace.
+	 *
+	 * @param context       The context of the reference.
+	 * @param delegateScope The scope of nodes declared in the problem.
+	 * @return The scope with the trace nodes visible at {@code context}.
+	 */
+	protected IScope getTraceNodesScope(EObject context, IScope delegateScope) {
+		var step = EcoreUtil2.getContainerOfType(context, TraceStep.class);
+		if (step == null || !(step.eContainer() instanceof TraceBlock traceBlock)) {
+			return delegateScope;
+		}
+		// Later nodes shadow earlier ones with the same name. Reusing a name is reported by the validator.
+		var traceNodes = new LinkedHashMap<String, Node>();
+		for (var currentStep : traceBlock.getSteps()) {
+			for (var node : currentStep.getNewNodes()) {
+				traceNodes.put(node.getName(), node);
+			}
+			if (currentStep == step) {
+				break;
+			}
+		}
+		return Scopes.scopeFor(traceNodes.values(), delegateScope);
 	}
 
 	protected IScope getVariableOrNodeElementScope(EObject context) {

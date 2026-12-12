@@ -43,6 +43,47 @@ public final class ProblemUtil {
 		return node.eContainingFeature() == ProblemPackage.Literals.PROBLEM__NODES;
 	}
 
+	public static boolean isTraceNode(Node node) {
+		return node.eContainingFeature() == ProblemPackage.Literals.TRACE_STEP__NEW_NODES;
+	}
+
+	/**
+	 * Checks whether a rule parameter is marked with {@code @new}.
+	 * <p>
+	 * This only looks at the name of the annotation, so it can be used while installing derived state.
+	 * </p>
+	 *
+	 * @param parameter The parameter to check.
+	 * @return {@code true} if the parameter is marked with {@code @new}.
+	 */
+	public static boolean isNewParameter(Parameter parameter) {
+		return hasAnnotationNamed(parameter, "new");
+	}
+
+	/**
+	 * Checks whether a rule parameter is marked with {@code @delete}.
+	 *
+	 * @param parameter The parameter to check.
+	 * @return {@code true} if the parameter is marked with {@code @delete}.
+	 */
+	public static boolean isDeleteParameter(Parameter parameter) {
+		return hasAnnotationNamed(parameter, "delete");
+	}
+
+	private static boolean hasAnnotationNamed(Parameter parameter, String name) {
+		var annotationContainer = parameter.getAnnotations();
+		if (annotationContainer == null) {
+			return false;
+		}
+		for (var annotation : annotationContainer.getAnnotations()) {
+			var declaration = annotation.getDeclaration();
+			if (declaration != null && name.equals(declaration.getName())) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	public static boolean isImplicit(EObject eObject) {
 		return switch (eObject) {
 			case Node node -> isImplicitNode(node);

@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 public class MetadataCreator {
 	private static final List<String> CLASS_PARAMETER_NAMES = List.of(DocumentationCommentParser.CLASS_PARAMETER_NAME);
@@ -66,6 +67,7 @@ public class MetadataCreator {
 
 	private ProblemTrace problemTrace;
 	private boolean preserveNewNodes;
+	private Map<Integer, String> additionalNodeNames = Map.of();
 	private IScope nodeScope;
 	private IScope relationScope;
 
@@ -83,6 +85,16 @@ public class MetadataCreator {
 		this.preserveNewNodes = preserveNewNodes;
 	}
 
+	/**
+	 * Sets names for nodes that are not part of the problem trace, such as nodes created by the steps of a
+	 * {@code trace} block.
+	 *
+	 * @param additionalNodeNames The simple names of the nodes by node id.
+	 */
+	public void setAdditionalNodeNames(Map<Integer, String> additionalNodeNames) {
+		this.additionalNodeNames = additionalNodeNames;
+	}
+
 	public NodesMetadata getNodesMetadata(Model model, Concreteness concreteness) {
 		int nodeCount = model.getAdapter(ReasoningAdapter.class).getNodeCount();
 		var nodeTrace = problemTrace.getNodeTrace();
@@ -93,6 +105,13 @@ public class MetadataCreator {
 			var node = entry.getOne();
 			var id = entry.getTwo();
 			nodes[id] = getNodeMetadata(id, node, nodeMetadataFactory);
+		}
+		for (var entry : additionalNodeNames.entrySet()) {
+			int id = entry.getKey();
+			if (id >= 0 && id < nodes.length && nodes[id] == null) {
+				var name = qualifiedNameConverter.toString(QualifiedName.create(entry.getValue()));
+				nodes[id] = nodeMetadataFactory.doCreateMetadata(id, name, name, NodeKind.DEFAULT);
+			}
 		}
 		for (int i = 0; i < nodes.length; i++) {
 			if (nodes[i] == null) {
