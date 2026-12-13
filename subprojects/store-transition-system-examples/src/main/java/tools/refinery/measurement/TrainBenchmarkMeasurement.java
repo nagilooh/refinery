@@ -18,6 +18,7 @@ import tools.refinery.store.dse.transition.Rule;
 import tools.refinery.store.dse.transition.RuleBuilder;
 import tools.refinery.store.dse.transition.objectives.Criterion;
 import tools.refinery.store.dse.transition.statespace.ActivationStore;
+import tools.refinery.store.dse.transition.statespace.internal.ActivationStoreWorker;
 import tools.refinery.store.map.Version;
 import tools.refinery.store.query.ModelQueryAdapter;
 import tools.refinery.store.query.interpreter.QueryInterpreterAdapter;
@@ -1658,8 +1659,8 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 
 				if (visualize) {
 					stateSpaceStore.addState(currentVersion, stateCoderAdapter.calculateModelCode(), false, false);
-					stateSpaceStore.addTransition(prevVersion, this.currentVersion, new ActivationStore.VisitResult(
-							true, true, 0, 0));
+					stateSpaceStore.addTransition(prevVersion, this.currentVersion, new ActivationStoreWorker.ActivationResult(
+							true, true, 0, Tuple.of()));
 				}
 			}
 			i++;
