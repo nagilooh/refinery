@@ -166,7 +166,7 @@ def write_benchmark_xml(set_files: dict[str, str]) -> None:
 
     contents = f'''<?xml version="1.0"?>
 <!DOCTYPE benchmark PUBLIC "+//IDN sosy-lab.org//DTD BenchExec benchmark 3.30//EN" "https://www.sosy-lab.org/benchexec/benchmark-3.30.dtd">
-<benchmark tool="refinery" displayName="Refinery" timelimit="30 min" memlimit="30 GB" cpuCores="1">
+<benchmark tool="refinery" displayName="Refinery" walltimelimit="30 min" memlimit="30 GB" cpuCores="2">
   <option>measure-transition</option>
   <option name="-output">output</option>
   <option name="-runs">10</option>
