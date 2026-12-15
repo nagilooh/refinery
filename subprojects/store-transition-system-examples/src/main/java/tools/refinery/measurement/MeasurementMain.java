@@ -11,7 +11,7 @@ public class MeasurementMain {
 //
 		var measurement = injector.getInstance(StatechartMeasurement.class);
 		var loadingStartTime = System.currentTimeMillis();
-		measurement.init(200000, MeasurementScenario.SIMULATE, Abstraction.CONCRETE, false);
+		measurement.init(64, MeasurementScenario.SIMULATE, Abstraction.CONCRETE, false);
 		var loadingEndTime = System.currentTimeMillis();
 		System.out.println("Model loading time: " + (loadingEndTime - loadingStartTime) + " ms");
 		var runStartTime = System.nanoTime();
