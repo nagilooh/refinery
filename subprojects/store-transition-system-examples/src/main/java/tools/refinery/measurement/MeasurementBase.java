@@ -66,13 +66,19 @@ public abstract class MeasurementBase implements MeasurementCase {
 	protected ModelStoreBuilder storeBuilder = ModelStore.builder();
 	protected String visualizationOutputPath = "output";
 	protected boolean concreteReasoning = false;
+	protected boolean transitionsOnly = true;
 
 	public void setConcreteReasoning(boolean concreteReasoning) {
 		this.concreteReasoning = concreteReasoning;
 	}
 
+	public void setTransitionsOnly(boolean transitionsOnly) {
+		this.transitionsOnly = transitionsOnly;
+	}
+
 	protected ReasoningBuilder createReasoningBuilder() {
-		return concreteReasoning ? ReasoningAdapter.concreteBuilder() : ReasoningAdapter.builder();
+		var builder = concreteReasoning ? ReasoningAdapter.concreteBuilder() : ReasoningAdapter.builder();
+		return builder.transitionsOnly(transitionsOnly);
 	}
 
 	protected void init() {
