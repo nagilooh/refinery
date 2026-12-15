@@ -52,6 +52,7 @@ public class ReasoningBuilderImpl extends AbstractModelAdapterBuilder<ReasoningS
 	private final DnfLifter lifter;
 	private final PartialQueryRewriter queryRewriter;
 	private Set<Concreteness> requiredInterpretations;
+	private boolean transitionsOnly;
 	private final Map<AnyPartialSymbol, AnyPartialSymbolTranslator> translators = new LinkedHashMap<>();
 	private final Map<AnyPartialSymbol, PartialInterpretation.Factory<?, ?>> symbolInterpreters =
 			new LinkedHashMap<>();
@@ -76,6 +77,18 @@ public class ReasoningBuilderImpl extends AbstractModelAdapterBuilder<ReasoningS
 	@Override
 	public boolean isConcrete() {
 		return lifter.isConcrete();
+	}
+
+	@Override
+	public ReasoningBuilder transitionsOnly(boolean transitionsOnly) {
+		checkNotConfigured();
+		this.transitionsOnly = transitionsOnly;
+		return this;
+	}
+
+	@Override
+	public boolean isTransitionsOnly() {
+		return transitionsOnly;
 	}
 
 	@Override
@@ -165,6 +178,10 @@ public class ReasoningBuilderImpl extends AbstractModelAdapterBuilder<ReasoningS
 
 	@Override
 	protected void doConfigure(ModelStoreBuilder storeBuilder) {
+		if (transitionsOnly && !isConcrete()) {
+			// Candidate interpretations are only needed for refining the model into a concrete solution.
+			requiredInterpretations = Set.of(Concreteness.PARTIAL);
+		}
 		storeBuilder.symbols(ReasoningAdapterImpl.NODE_COUNT_SYMBOL);
 		storeBuilder.tryGetAdapter(StateCoderBuilder.class)
 				.ifPresent(stateCoderBuilder -> stateCoderBuilder.exclude(ReasoningAdapterImpl.NODE_COUNT_SYMBOL));
@@ -175,7 +192,7 @@ public class ReasoningBuilderImpl extends AbstractModelAdapterBuilder<ReasoningS
 		storeBuilder.symbols(registeredStorageRefiners.keySet());
 		var queryBuilder = storeBuilder.getAdapter(ModelQueryBuilder.class);
 		queryBuilder.rewriter(queryRewriter);
-		if (!objectives.isEmpty()) {
+		if (!objectives.isEmpty() && !transitionsOnly) {
 			storeBuilder.tryGetAdapter(DesignSpaceExplorationBuilder.class)
 					.ifPresent(dseBuilder -> dseBuilder.objective(Objectives.sum(objectives)));
 		}

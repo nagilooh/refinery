@@ -36,6 +36,26 @@ public interface ReasoningBuilder extends ModelAdapterBuilder {
 
 	boolean isConcrete();
 
+	/**
+	 * Only support exploring a model with transition rules, not refining it into a concrete solution.
+	 * <p>
+	 * If enabled, only the {@link Concreteness#PARTIAL} interpretation is created, and decision rules, acceptance
+	 * criteria and objectives of partial symbols are not registered with design-space exploration. Exclusion
+	 * criteria are kept, because transition system exploration uses them to discard inconsistent states. This avoids
+	 * building the {@code candidate} variants of queries, which only decision-based refinement (e.g., trace
+	 * concretization) needs.
+	 *
+	 * @param transitionsOnly Whether to only support exploration with transition rules.
+	 * @return This builder.
+	 */
+	ReasoningBuilder transitionsOnly(boolean transitionsOnly);
+
+	/**
+	 * @return {@code true} if only exploration with transition rules is supported, see
+	 * {@link #transitionsOnly(boolean)}.
+	 */
+	boolean isTransitionsOnly();
+
 	<T> ReasoningBuilder storageRefiner(Symbol<T> symbol, StorageRefiner.Factory<T> refiner);
 
 	ReasoningBuilder initializer(PartialModelInitializer initializer);
