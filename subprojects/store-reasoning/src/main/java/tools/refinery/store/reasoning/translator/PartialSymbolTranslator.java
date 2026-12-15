@@ -173,16 +173,21 @@ public abstract sealed class PartialSymbolTranslator<A extends AbstractValue<A, 
 			// A concrete model has nothing to refine and cannot become inconsistent through refinement.
 			return;
 		}
+		// Decision rules, acceptance criteria and objectives are only needed to refine the model into a concrete
+		// solution, while exclusion criteria also prune inconsistent states when exploring with transition rules.
+		boolean refinement = !reasoningBuilder.isTransitionsOnly();
 		storeBuilder.tryGetAdapter(DesignSpaceExplorationBuilder.class).ifPresent(dseBuilder -> {
-			dseBuilder.transformations(decisionRules);
-			if (accept != null) {
+			if (refinement) {
+				dseBuilder.transformations(decisionRules);
+			}
+			if (accept != null && refinement) {
 				dseBuilder.accept(accept);
 			}
 			if (exclude != null) {
 				dseBuilder.exclude(exclude);
 			}
 		});
-		if (objective != null) {
+		if (objective != null && refinement) {
 			reasoningBuilder.objective(objective);
 		}
 	}
