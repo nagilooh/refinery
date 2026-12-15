@@ -26,10 +26,13 @@ class ClauseLifter {
 	private final DnfClause clause;
 	private final Set<NodeVariable> quantifiedVariables;
 	private final Set<NodeVariable> existentialQuantifiersToAdd;
+	private final ModalitySpecification negatedModality;
 
 	public ClauseLifter(ModalitySpecification modality, ConcretenessSpecification concreteness, Dnf dnf,
-						DnfClause clause) {
+						DnfClause clause, boolean concrete) {
 		this.modality = modality;
+		// In a concrete model, {@code may} and {@code must} coincide, so negation needn't flip the modality.
+		negatedModality = concrete ? modality : modality.negate();
 		this.concreteness = concreteness;
 		this.clause = clause;
 		quantifiedVariables = getQuantifiedNodeVariables(dnf, clause);
@@ -96,7 +99,6 @@ class ClauseLifter {
 	private Literal callNegationHelper(CallLiteral callLiteral) {
 		var target = callLiteral.getTarget();
 		var originalArguments = callLiteral.getArguments();
-		var negatedModality = modality.negate();
 		var privateVariables = callLiteral.getPrivateVariables(clause.positiveVariables());
 		if (privateVariables.isEmpty()) {
 			// If there is no universal quantification, we may directly call the original Dnf.
@@ -175,7 +177,7 @@ class ClauseLifter {
 			return ModalConstraint.of(modality, concreteness, ReasoningAdapter.EQUALS_SYMBOL)
 					.call(CallPolarity.POSITIVE, equivalenceLiteral.getLeft(), equivalenceLiteral.getRight());
 		}
-		return ModalConstraint.of(modality.negate(), concreteness, ReasoningAdapter.EQUALS_SYMBOL)
+		return ModalConstraint.of(negatedModality, concreteness, ReasoningAdapter.EQUALS_SYMBOL)
 				.call(CallPolarity.NEGATIVE, equivalenceLiteral.getLeft(), equivalenceLiteral.getRight());
 	}
 

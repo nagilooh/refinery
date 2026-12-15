@@ -14,6 +14,7 @@ import tools.refinery.store.model.Model;
 import tools.refinery.store.reasoning.ReasoningAdapter;
 import tools.refinery.store.reasoning.interpretation.AnyPartialInterpretation;
 import tools.refinery.store.reasoning.interpretation.PartialInterpretation;
+import tools.refinery.store.reasoning.lifting.DnfLifter;
 import tools.refinery.store.reasoning.literal.Concreteness;
 import tools.refinery.store.reasoning.refinement.AnyPartialInterpretationRefiner;
 import tools.refinery.store.reasoning.refinement.PartialInterpretationRefiner;
@@ -67,12 +68,12 @@ class ReasoningAdapterImpl implements ReasoningAdapter {
 	}
 
 	private void createPartialInterpretations() {
-		var supportedInterpretations = storeAdapter.getSupportedInterpretations();
+		var requiredInterpretations = storeAdapter.getRequiredInterpretations();
 		int concretenessLength = Concreteness.values().length;
 		var interpretationFactories = storeAdapter.getSymbolInterpreters();
 		for (int i = 0; i < concretenessLength; i++) {
 			var concreteness = Concreteness.values()[i];
-			if (supportedInterpretations.contains(concreteness)) {
+			if (requiredInterpretations.contains(concreteness)) {
 				partialInterpretations[i] = HashMap.newHashMap(interpretationFactories.size());
 			}
 		}
@@ -87,6 +88,13 @@ class ReasoningAdapterImpl implements ReasoningAdapter {
 					var interpretation = createPartialInterpretation(concreteness, factory, partialSymbol);
 					partialInterpretations[i].put(partialSymbol, interpretation);
 				}
+			}
+		}
+		if (storeAdapter.isConcrete()) {
+			// Partial and candidate interpretations coincide in a concrete model.
+			var concreteInterpretations = partialInterpretations[DnfLifter.CONCRETE_CONCRETENESS.ordinal()];
+			for (int i = 0; i < concretenessLength; i++) {
+				partialInterpretations[i] = concreteInterpretations;
 			}
 		}
 	}

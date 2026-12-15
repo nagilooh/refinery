@@ -31,19 +31,24 @@ import java.util.Set;
 
 class ReasoningStoreAdapterImpl implements ReasoningStoreAdapter {
 	private final ModelStore store;
+	private final boolean concrete;
+	private final Set<Concreteness> requiredInterpretations;
 	private final Set<Concreteness> supportedInterpretations;
 	private final Map<AnyPartialSymbol, PartialInterpretation.Factory<?, ?>> symbolInterpreters;
 	private final Map<AnyPartialSymbol, PartialInterpretationRefiner.Factory<?, ?>> symbolRefiners;
 	private final Map<AnySymbol, StorageRefiner.Factory<?>> storageRefiners;
 	private final List<PartialModelInitializer> initializers;
 
-	ReasoningStoreAdapterImpl(ModelStore store, Set<Concreteness> supportedInterpretations,
+	ReasoningStoreAdapterImpl(ModelStore store, boolean concrete, Set<Concreteness> requiredInterpretations,
 							  Map<AnyPartialSymbol, PartialInterpretation.Factory<?, ?>> symbolInterpreters,
 							  Map<AnyPartialSymbol, PartialInterpretationRefiner.Factory<?, ?>> symbolRefiners,
 							  Map<AnySymbol, StorageRefiner.Factory<?>> storageRefiners,
 							  List<PartialModelInitializer> initializers) {
 		this.store = store;
-		this.supportedInterpretations = supportedInterpretations;
+		this.concrete = concrete;
+		this.requiredInterpretations = requiredInterpretations;
+		// In concrete mode, every concreteness is served by the {@code CANDIDATE} interpretation.
+		this.supportedInterpretations = concrete ? Set.of(Concreteness.values()) : requiredInterpretations;
 		this.symbolInterpreters = symbolInterpreters;
 		this.symbolRefiners = symbolRefiners;
 		this.storageRefiners = storageRefiners;
@@ -58,6 +63,14 @@ class ReasoningStoreAdapterImpl implements ReasoningStoreAdapter {
 	@Override
 	public Set<Concreteness> getSupportedInterpretations() {
 		return supportedInterpretations;
+	}
+
+	boolean isConcrete() {
+		return concrete;
+	}
+
+	Set<Concreteness> getRequiredInterpretations() {
+		return requiredInterpretations;
 	}
 
 	@Override

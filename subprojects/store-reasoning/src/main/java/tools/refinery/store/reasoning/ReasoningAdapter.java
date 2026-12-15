@@ -78,4 +78,21 @@ public interface ReasoningAdapter extends ModelAdapter {
 	static ReasoningBuilder builder() {
 		return new ReasoningBuilderImpl();
 	}
+
+	/**
+	 * Creates a builder for reasoning over models where every value is concrete.
+	 * <p>
+	 * All queries are lifted with {@code (Modality.MUST, Concreteness.CANDIDATE)} only, no {@code may} or
+	 * {@code partial} variants of queries are created, and the {@code PARTIAL} interpretation of every symbol is the
+	 * same as its {@code CANDIDATE} interpretation. Decision rules, acceptance and exclusion criteria, and objectives
+	 * of partial symbols are not registered, because a concrete model has nothing left to refine.
+	 * <p>
+	 * Results are only meaningful if the model contains no {@code UNKNOWN} or {@code ERROR} values and no
+	 * multi-objects.
+	 *
+	 * @return The reasoning builder.
+	 */
+	static ReasoningBuilder concreteBuilder() {
+		return new ReasoningBuilderImpl(true);
+	}
 }

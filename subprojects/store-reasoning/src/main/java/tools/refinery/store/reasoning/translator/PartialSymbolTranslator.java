@@ -169,6 +169,10 @@ public abstract sealed class PartialSymbolTranslator<A extends AbstractValue<A, 
 		if (initializer != null) {
 			reasoningBuilder.initializer(initializer);
 		}
+		if (reasoningBuilder.isConcrete()) {
+			// A concrete model has nothing to refine and cannot become inconsistent through refinement.
+			return;
+		}
 		storeBuilder.tryGetAdapter(DesignSpaceExplorationBuilder.class).ifPresent(dseBuilder -> {
 			dseBuilder.transformations(decisionRules);
 			if (accept != null) {
