@@ -444,7 +444,7 @@ public class TrainBenchmarkAbstractModelCreator extends MeasurementBase {
 				)
 				.with(ModificationAdapter.builder())
 				.with(DesignSpaceExplorationAdapter.builder())
-				.with(ReasoningAdapter.builder())
+				.with(createReasoningBuilder())
 				.with(new MultiObjectTranslator())
 				.with(new MetamodelTranslator(metamodel))
 				.with(new BasePredicateTranslator(active, List.of(routeClass), Set.of(), UNKNOWN,
@@ -569,6 +569,21 @@ public class TrainBenchmarkAbstractModelCreator extends MeasurementBase {
 				e.printStackTrace();
 			}
 		}
+
+		// The only RailwayContainer is the one created above, so it contains every Region and Route. The input has
+		// no 'regions' and 'routes' files, so add these containment links explicitly instead of relying on
+		// propagation to infer them (which doesn't happen with concrete reasoning).
+		var railwayContainer = firstFreeId;
+		regionClassSet.forEach((tuple, value) -> {
+			if (value.must()) {
+				regionsMap.put(Tuple.of(railwayContainer, tuple.get(0)), TRUE);
+			}
+		});
+		routeClassSet.forEach((tuple, value) -> {
+			if (value.must()) {
+				routesMap.put(Tuple.of(railwayContainer, tuple.get(0)), TRUE);
+			}
+		});
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 

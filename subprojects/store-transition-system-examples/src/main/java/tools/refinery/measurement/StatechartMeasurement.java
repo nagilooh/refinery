@@ -196,6 +196,9 @@ public class StatechartMeasurement extends MeasurementBase {
 		this.scenario = scenario;
 		this.abstraction = abstraction;
 		this.size = size;
+		if (abstraction == Abstraction.CONCRETE) {
+			setConcreteReasoning(true);
+		}
 
 		if (visualize) {
 			visualizationOutputPath = "output_visualization/statechart_abstraction_test" + size;
@@ -232,7 +235,7 @@ public class StatechartMeasurement extends MeasurementBase {
 				)
 				.with(ModificationAdapter.builder())
 				.with(DesignSpaceExplorationAdapter.builder())
-				.with(ReasoningAdapter.builder())
+				.with(createReasoningBuilder())
 				.with(new MultiObjectTranslator())
 				.with(new MetamodelTranslator(metamodel))
 				.with(new BasePredicateTranslator(active, List.of(stateClass), Set.of(), UNKNOWN,

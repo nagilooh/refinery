@@ -209,7 +209,7 @@ public class StatechartAbstractModelCreator extends MeasurementBase {
 				)
 				.with(ModificationAdapter.builder())
 				.with(DesignSpaceExplorationAdapter.builder())
-				.with(ReasoningAdapter.builder())
+				.with(createReasoningBuilder())
 				.with(new MultiObjectTranslator())
 				.with(new MetamodelTranslator(metamodel))
 				.with(new BasePredicateTranslator(active, List.of(stateClass), Set.of(), UNKNOWN,

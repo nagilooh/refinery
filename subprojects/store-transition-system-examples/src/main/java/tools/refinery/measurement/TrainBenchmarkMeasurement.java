@@ -718,6 +718,9 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 		this.scenario = scenario;
 		this.abstraction = abstraction;
 		this.size = size;
+		if (abstraction == Abstraction.CONCRETE) {
+			setConcreteReasoning(true);
+		}
 
 		if (visualize) {
 			visualizationOutputPath = "output_visualization/trainbenchmark_" + size + "_modelSeed";
@@ -942,7 +945,7 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 				)
 				.with(ModificationAdapter.builder())
 				.with(DesignSpaceExplorationAdapter.builder())
-				.with(ReasoningAdapter.builder())
+				.with(createReasoningBuilder())
 				.with(new MultiObjectTranslator())
 				.with(new MetamodelTranslator(metamodel))
 				.with(new BasePredicateTranslator(active, List.of(routeClass), Set.of(), UNKNOWN,
@@ -1223,6 +1226,21 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 			}
 		}
 
+		// The only RailwayContainer is the one created above, so it contains every Region and Route. The input has
+		// no 'regions' and 'routes' files, so add these containment links explicitly instead of relying on
+		// propagation to infer them (which doesn't happen with concrete reasoning).
+		var railwayContainer = firstFreeId;
+		regionClassSet.forEach((tuple, value) -> {
+			if (value.must()) {
+				regionsMap.put(Tuple.of(railwayContainer, tuple.get(0)), TRUE);
+			}
+		});
+		routeClassSet.forEach((tuple, value) -> {
+			if (value.must()) {
+				routesMap.put(Tuple.of(railwayContainer, tuple.get(0)), TRUE);
+			}
+		});
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 		var nodeCount = classMaps.values().stream().flatMap(map -> map.keySet().stream())
@@ -1242,7 +1260,7 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 						builder.reducedValue(UNKNOWN))
 		;
 
-		// TODO: Add 'routes' and 'regions' edges to the model seed
+		// The 'routes' and 'regions' edges are added to relationMaps above.
 		for (var entry : classMaps.entrySet()) {
 			String relationName = entry.getKey();
 			Map<Tuple, TruthValue> valueMap = entry.getValue();

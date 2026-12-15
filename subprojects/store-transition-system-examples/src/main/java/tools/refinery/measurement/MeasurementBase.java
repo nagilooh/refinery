@@ -10,6 +10,8 @@ import tools.refinery.store.model.ModelStoreBuilder;
 import tools.refinery.store.query.ModelQueryAdapter;
 import tools.refinery.store.query.ModelQueryBuilder;
 import tools.refinery.store.query.resultset.ResultSet;
+import tools.refinery.store.reasoning.ReasoningAdapter;
+import tools.refinery.store.reasoning.ReasoningBuilder;
 import tools.refinery.store.reasoning.ReasoningStoreAdapter;
 import tools.refinery.store.reasoning.seed.ModelSeed;
 import tools.refinery.store.representation.Symbol;
@@ -63,6 +65,15 @@ public abstract class MeasurementBase implements MeasurementCase {
     protected StateCoderAdapter stateCoderAdapter;
 	protected ModelStoreBuilder storeBuilder = ModelStore.builder();
 	protected String visualizationOutputPath = "output";
+	protected boolean concreteReasoning = false;
+
+	public void setConcreteReasoning(boolean concreteReasoning) {
+		this.concreteReasoning = concreteReasoning;
+	}
+
+	protected ReasoningBuilder createReasoningBuilder() {
+		return concreteReasoning ? ReasoningAdapter.concreteBuilder() : ReasoningAdapter.builder();
+	}
 
 	protected void init() {
 		if (visualize) {
