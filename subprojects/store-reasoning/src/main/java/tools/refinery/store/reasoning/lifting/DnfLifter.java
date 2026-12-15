@@ -19,7 +19,44 @@ import java.util.List;
 import java.util.Map;
 
 public class DnfLifter {
+	public static final Modality CONCRETE_MODALITY = Modality.MUST;
+	public static final Concreteness CONCRETE_CONCRETENESS = Concreteness.CANDIDATE;
+
 	private final Map<ModalDnf, Dnf> cache = new HashMap<>();
+	private final boolean concrete;
+
+	public DnfLifter() {
+		this(false);
+	}
+
+	/**
+	 * @param concrete If {@code true}, assume that every value in the model is concrete (no {@code UNKNOWN} or
+	 *                 {@code ERROR} values and no multi-objects), so that {@code may} and {@code must} as well as
+	 *                 {@code partial} and {@code candidate} interpretations coincide. All lifting then happens with
+	 *                 {@link #CONCRETE_MODALITY} and {@link #CONCRETE_CONCRETENESS}, so that no separate {@code may}
+	 *                 or {@code partial} variants of queries are created.
+	 */
+	public DnfLifter(boolean concrete) {
+		this.concrete = concrete;
+	}
+
+	public boolean isConcrete() {
+		return concrete;
+	}
+
+	public ModalitySpecification normalize(ModalitySpecification modality) {
+		if (concrete && modality != ModalitySpecification.UNSPECIFIED) {
+			return CONCRETE_MODALITY.toSpecification();
+		}
+		return modality;
+	}
+
+	public ConcretenessSpecification normalize(ConcretenessSpecification concreteness) {
+		if (concrete && concreteness != ConcretenessSpecification.UNSPECIFIED) {
+			return CONCRETE_CONCRETENESS.toSpecification();
+		}
+		return concreteness;
+	}
 
 	public <T> Query<T> lift(Modality modality, Concreteness concreteness, Query<T> query) {
 		return lift(modality.toSpecification(), concreteness.toSpecification(), query);
@@ -55,6 +92,8 @@ public class DnfLifter {
 	}
 
 	public Dnf lift(ModalitySpecification modality, ConcretenessSpecification concreteness, Dnf dnf) {
+		modality = normalize(modality);
+		concreteness = normalize(concreteness);
 		if (modality == ModalitySpecification.UNSPECIFIED && concreteness == ConcretenessSpecification.UNSPECIFIED) {
 			return dnf;
 		}
@@ -80,7 +119,7 @@ public class DnfLifter {
 
 	private List<Literal> liftClause(ModalitySpecification modality, ConcretenessSpecification concreteness, Dnf dnf,
 									 DnfClause clause) {
-		var lifter = new ClauseLifter(modality, concreteness, dnf, clause);
+		var lifter = new ClauseLifter(modality, concreteness, dnf, clause, concrete);
 		return lifter.liftClause();
 	}
 

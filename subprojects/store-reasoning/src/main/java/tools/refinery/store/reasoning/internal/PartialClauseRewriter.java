@@ -369,9 +369,10 @@ class PartialClauseRewriter {
 						yield callTerm.withTarget(rewriter.rewrite(newTarget));
 					}
 					case PartialRelation partialRelation -> {
+						var lifter = rewriter.getLifter();
 						var relationRewriter = rewriter.getRelationRewriter(partialRelation);
-						var term = relationRewriter.rewriteTerm(callTerm, modality.toModality(),
-                                concreteness.toConcreteness());
+						var term = relationRewriter.rewriteTerm(callTerm, lifter.normalize(modality).toModality(),
+								lifter.normalize(concreteness).toConcreteness());
 						yield rewriteTerm(term);
 					}
 					default -> throw new IllegalArgumentException("Cannot interpret modal constraint: " +
@@ -385,7 +386,8 @@ class PartialClauseRewriter {
 	private <A extends AbstractValue<A, C>, C> Term<A> rewritePartialFunctionCallTerm(
 			PartialFunctionCallTerm<A, C> partialFunctionCallTerm) {
 		var functionRewriter = rewriter.getFunctionRewriter(partialFunctionCallTerm.getPartialFunction());
-		var concreteness = partialFunctionCallTerm.getConcreteness().toConcreteness();
+		var concreteness = rewriter.getLifter().normalize(partialFunctionCallTerm.getConcreteness())
+				.toConcreteness();
 		var term = functionRewriter.rewritePartialFunctionCall(concreteness, partialFunctionCallTerm.getArguments());
 		return rewriteTerm(term);
 	}
@@ -546,9 +548,10 @@ class PartialClauseRewriter {
 			markAsDone(callLiteral);
 			return;
 		}
+		var lifter = rewriter.getLifter();
 		var relationRewriter = rewriter.getRelationRewriter(partialRelation);
 		var literals = relationRewriter.rewriteLiteral(unmodifiablePositiveVariables, callLiteral,
-				modality.toModality(), concreteness.toConcreteness());
+				lifter.normalize(modality).toModality(), lifter.normalize(concreteness).toConcreteness());
 		int length = literals.size();
 		for (int i = length - 1; i >= 0; i--) {
 			addWithTrace(literals.get(i), partialRelation);

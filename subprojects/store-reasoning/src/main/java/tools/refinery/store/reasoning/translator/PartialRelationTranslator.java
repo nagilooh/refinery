@@ -60,6 +60,7 @@ public final class PartialRelationTranslator extends PartialSymbolTranslator<Tru
 	private RelationalQuery candidateMustMerged;
 	private RoundingMode roundingMode;
 	private boolean mergeCandidateWithPartial = true;
+	private boolean concrete;
 
 	private PartialRelationTranslator(PartialRelation partialRelation) {
 		super(partialRelation);
@@ -211,6 +212,7 @@ public final class PartialRelationTranslator extends PartialSymbolTranslator<Tru
 
 	@Override
 	protected void doConfigure(ModelStoreBuilder storeBuilder) {
+		concrete = storeBuilder.getAdapter(ReasoningBuilder.class).isConcrete();
 		setFallbackRoundingMode();
 		createFallbackQueryFromRewriter();
 		liftQueries(storeBuilder);
@@ -260,6 +262,17 @@ public final class PartialRelationTranslator extends PartialSymbolTranslator<Tru
 		@SuppressWarnings("unchecked")
 		var typedStorageSymbol = (Symbol<TruthValue>) storageSymbol;
 		var defaultValue = typedStorageSymbol.defaultValue();
+		if (concrete) {
+			// Use the same query for {@code may} and {@code must}, since they coincide in a concrete model.
+			if (must == null && !defaultValue.must()) {
+				must = createQuery(DnfLifter.decorateName(partialRelation.name(), DnfLifter.CONCRETE_MODALITY,
+						DnfLifter.CONCRETE_CONCRETENESS), new MustView(typedStorageSymbol));
+			}
+			if (may == null && !defaultValue.may()) {
+				may = must;
+			}
+			return;
+		}
 		if (may == null && !defaultValue.may()) {
 			may = createQuery(DnfLifter.decorateName(partialRelation.name(), Modality.MAY, Concreteness.PARTIAL),
 					new MayView(typedStorageSymbol));
@@ -327,6 +340,14 @@ public final class PartialRelationTranslator extends PartialSymbolTranslator<Tru
 	}
 
 	private void mergeCandidateQueries() {
+		if (concrete) {
+			// Only the {@code must candidate} query is ever used in a concrete model, both for rewriting and for
+			// the (two-valued) interpretation.
+			var concreteQuery = candidateMustMerged == null ? candidateMust : candidateMustMerged;
+			candidateMayMerged = concreteQuery;
+			candidateMustMerged = concreteQuery;
+			return;
+		}
 		if (!mergeCandidateWithPartial) {
 			if (candidateMayMerged == null) {
 				candidateMayMerged = candidateMay;
@@ -373,7 +394,7 @@ public final class PartialRelationTranslator extends PartialSymbolTranslator<Tru
 	}
 
 	private void createFallbackExclude(ModelStoreBuilder storeBuilder) {
-		if (excludeWasSet) {
+		if (excludeWasSet || concrete) {
 			return;
 		}
 		var excludeQuery = createQuery("exclude", (builder, parameters) -> {
@@ -419,7 +440,7 @@ public final class PartialRelationTranslator extends PartialSymbolTranslator<Tru
 	}
 
 	private void createFallbackObjective() {
-		if (acceptWasSet && objectiveWasSet) {
+		if ((acceptWasSet && objectiveWasSet) || concrete) {
 			return;
 		}
 		var reject = createQuery("reject", (builder, parameters) -> {

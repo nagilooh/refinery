@@ -49,9 +49,9 @@ import java.util.Set;
 
 public class ReasoningBuilderImpl extends AbstractModelAdapterBuilder<ReasoningStoreAdapter>
 		implements ReasoningBuilder {
-	private final DnfLifter lifter = new DnfLifter();
-	private final PartialQueryRewriter queryRewriter = new PartialQueryRewriter(lifter);
-	private Set<Concreteness> requiredInterpretations = Set.of(Concreteness.values());
+	private final DnfLifter lifter;
+	private final PartialQueryRewriter queryRewriter;
+	private Set<Concreteness> requiredInterpretations;
 	private final Map<AnyPartialSymbol, AnyPartialSymbolTranslator> translators = new LinkedHashMap<>();
 	private final Map<AnyPartialSymbol, PartialInterpretation.Factory<?, ?>> symbolInterpreters =
 			new LinkedHashMap<>();
@@ -61,8 +61,29 @@ public class ReasoningBuilderImpl extends AbstractModelAdapterBuilder<ReasoningS
 	private final List<PartialModelInitializer> initializers = new ArrayList<>();
 	private final List<Objective> objectives = new ArrayList<>();
 
+	public ReasoningBuilderImpl() {
+		this(false);
+	}
+
+	public ReasoningBuilderImpl(boolean concrete) {
+		lifter = new DnfLifter(concrete);
+		queryRewriter = new PartialQueryRewriter(lifter);
+		// In concrete mode, the {@code PARTIAL} interpretation is an alias of the {@code CANDIDATE} one.
+		requiredInterpretations = concrete ? Set.of(DnfLifter.CONCRETE_CONCRETENESS) :
+				Set.of(Concreteness.values());
+	}
+
+	@Override
+	public boolean isConcrete() {
+		return lifter.isConcrete();
+	}
+
 	@Override
 	public ReasoningBuilder requiredInterpretations(Collection<Concreteness> requiredInterpretations) {
+		if (isConcrete()) {
+			// Every interpretation is served by the {@code CANDIDATE} one in concrete mode.
+			return this;
+		}
 		this.requiredInterpretations = Set.copyOf(requiredInterpretations);
 		return this;
 	}
@@ -184,7 +205,7 @@ public class ReasoningBuilderImpl extends AbstractModelAdapterBuilder<ReasoningS
 
 	@Override
 	public ReasoningStoreAdapter doBuild(ModelStore store) {
-		return new ReasoningStoreAdapterImpl(store, requiredInterpretations,
+		return new ReasoningStoreAdapterImpl(store, isConcrete(), requiredInterpretations,
 				Collections.unmodifiableMap(symbolInterpreters), Collections.unmodifiableMap(symbolRefiners),
 				getStorageRefiners(store), Collections.unmodifiableList(initializers));
 	}

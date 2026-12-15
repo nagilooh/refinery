@@ -34,6 +34,8 @@ public interface ReasoningBuilder extends ModelAdapterBuilder {
 
 	ReasoningBuilder partialSymbol(AnyPartialSymbolTranslator translator);
 
+	boolean isConcrete();
+
 	<T> ReasoningBuilder storageRefiner(Symbol<T> symbol, StorageRefiner.Factory<T> refiner);
 
 	ReasoningBuilder initializer(PartialModelInitializer initializer);
