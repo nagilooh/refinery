@@ -1,171 +1,220 @@
+"""Generate concrete Statechart CSV models and derive abstract models from them at several levels.
+
+For every scenario and size, one concrete model is generated (seeded), written as
+``statechart-<scenario>-concrete-<size>-*.csv``, and then abstracted at every level p (in percent)
+into ``statechart-<scenario>-abstract<p>-<size>-*.csv``.
+
+Concrete model (see PLAN-statechart-abstraction.md in the refinery-speedup repository):
+
+* ``250 * size`` states and ``750 * size`` transitions, numbered sequentially (states first).
+* A spanning cycle 0 -> 1 -> ... -> 0 makes the batch model strongly connected.
+* Faults (inject/repair only), on disjoint sets of states:
+  * self-loop: the state gets an extra transition to itself;
+  * no outgoing transition: the state's cycle transition is not created (as if ``injectNoOutgoing``
+    had deleted it), and it is never the source of a random transition.
+* The remaining transitions get a random source (never a no-outgoing state) and a different random target.
+  Every transition has exactly one source and one target.
+
+Abstraction: p% of the eligible transitions become uncertain, each with exactly one kind:
+
+* target: it leads to its target or to one other state;
+* source: it leaves its source or one other state (never a no-outgoing state);
+* direction: it goes source -> target or target -> source (both endpoints become independently uncertain,
+  so self-loops are also possible);
+* optional: the transition may not exist (``exists`` UNKNOWN, seeded as LONE by the loader).
+
+Eligible transitions are the random ones: spanning-cycle transitions stay certain (so the simulation can
+always move), and fault self-loops stay certain (so concrete and abstract models have the same faults).
+"""
+
+import argparse
 import csv
 import os
 import random
 
+DEFAULT_SIZES = [2**i for i in range(11)]  # 1 .. 1024
+DEFAULT_LEVELS = [1, 5, 20]
+SCENARIOS = ["batch", "inject", "repair"]
+FAULT_PERCENTAGES = {
+    # scenario: (self-loop %, no-outgoing %)
+    "batch": (0, 0),
+    "inject": (5, 3),
+    "repair": (10, 6),
+}
+KINDS = ["target", "source", "direction", "optional"]
 
-def generate_random_statechart(
-    abstract_size=16,
-    num_states=6,
-    num_transitions=10,
-    scenario="batch",
-    abstraction="concrete",
-    folder="models/statechart",
-):
-    """Generates a random statechart model with strong connectivity
 
-    and purely numerical, globally unique IDs, saving to five CSV files.
-    """
+def generate_concrete(num_states, num_transitions, scenario, rng):
+    """Returns the concrete model as a dict of states, transitions and edges."""
     if num_transitions < num_states:
         raise ValueError(
             "num_transitions must be at least num_states to guarantee"
             " reachability via a cycle."
         )
+    loop_pct, no_outgoing_pct = FAULT_PERCENTAGES[scenario]
+    states = list(range(num_states))
 
-    state_ids = list(range(0, num_states))
-    transition_ids = list(range(num_states, num_states + num_transitions))
+    loop_states = [s for s in states if rng.randrange(100) < loop_pct]
+    loop_set = set(loop_states)
+    no_outgoing = {
+        s for s in states if s not in loop_set and rng.randrange(100) < no_outgoing_pct
+    }
 
-    outgoing_transitions = []  # (state_id, transition_id, truthvalue)
-    incoming_transitions = []  # (state_id, transition_id, truthvalue)
+    # transition id -> (source, target, role); ids are assigned sequentially after the states.
+    transitions = {}
+    next_id = num_states
 
-    loop_error_states = []
-    no_outgoing_error_states = set()
+    def add(source, target, role):
+        nonlocal next_id
+        transitions[next_id] = (source, target, role)
+        next_id += 1
 
-    abstract_transition_to = set()
-    abstract_transition_from = set()
-    abstract_reverse_transition = set()
-    abstract_remove_transition = set()
+    for s in states:
+        if s not in no_outgoing:
+            add(s, (s + 1) % num_states, "cycle")
+    for s in loop_states:
+        add(s, s, "loop")
 
-    # Step A: Determine abstractions
-    if abstraction == "abstract":
-        pct = 2
-        randrange = random.randrange
-        for i in transition_ids:
-            if randrange(100) < pct:
-                abstract_transition_to.add(i)
-            if randrange(100) < pct:
-                abstract_transition_from.add(i)
-            if randrange(100) < pct:
-                abstract_reverse_transition.add(i)
-            if randrange(100) < pct:
-                abstract_remove_transition.add(i)
+    valid_sources = [s for s in states if s not in no_outgoing]
+    while next_id < num_states + num_transitions:
+        source = rng.choice(valid_sources)
+        target = rng.choice(states)
+        while target == source:
+            target = rng.choice(states)
+        add(source, target, "random")
 
-    # Step B: Add errors
-    if scenario != "batch":
-        if scenario == "inject":
-            loop_error_pct = 5
-            no_outgoing_error_pct = 3
-        elif scenario == "repair":
-            loop_error_pct = 10
-            no_outgoing_error_pct = 6
+    return {
+        "states": states,
+        "transitions": transitions,
+        "loop_states": loop_states,
+        "no_outgoing": no_outgoing,
+        "valid_sources": valid_sources,
+    }
+
+
+def abstract(model, level, rng):
+    """Returns (outgoing rows, incoming rows, exists rows, statistics) for one level."""
+    states = model["states"]
+    valid_sources = model["valid_sources"]
+    no_outgoing = model["no_outgoing"]
+    transitions = model["transitions"]
+
+    eligible = sorted(t for t, (_, _, role) in transitions.items() if role == "random")
+    chosen = rng.sample(eligible, round(len(eligible) * level / 100))
+    kind_of = {}
+    for t in sorted(chosen):
+        source, target, _ = transitions[t]
+        kinds = KINDS
+        if target in no_outgoing:
+            # A no-outgoing fault state must never become a possible source.
+            kinds = [k for k in KINDS if k != "direction"]
+        kind_of[t] = rng.choice(kinds)
+
+    outgoing, incoming, exists = [], [], []
+    for t, (source, target, _) in transitions.items():
+        kind = kind_of.get(t)
+        if kind == "target":
+            other = rng.choice(states)
+            while other == target:
+                other = rng.choice(states)
+            outgoing.append((source, t, "true"))
+            incoming.append((target, t, "unknown"))
+            incoming.append((other, t, "unknown"))
+        elif kind == "source":
+            other = rng.choice(valid_sources)
+            while other == source:
+                other = rng.choice(valid_sources)
+            outgoing.append((source, t, "unknown"))
+            outgoing.append((other, t, "unknown"))
+            incoming.append((target, t, "true"))
+        elif kind == "direction":
+            outgoing.append((source, t, "unknown"))
+            outgoing.append((target, t, "unknown"))
+            incoming.append((target, t, "unknown"))
+            incoming.append((source, t, "unknown"))
         else:
-            loop_error_pct = 0
-            no_outgoing_error_pct = 0
+            outgoing.append((source, t, "true"))
+            incoming.append((target, t, "true"))
+            if kind == "optional":
+                exists.append((t, "unknown"))
 
-        randrange = random.randrange
-        for i in range(num_states):
-            if randrange(100) < loop_error_pct:
-                loop_error_states.append(i)
-            if randrange(100) < no_outgoing_error_pct:
-                no_outgoing_error_states.add(i)
+    stats = {
+        "transitions": len(transitions),
+        "eligible": len(eligible),
+        "applied": len(chosen),
+    }
+    for kind in KINDS:
+        stats[kind] = sum(1 for k in kind_of.values() if k == kind)
+    return outgoing, incoming, exists, stats
 
-        for i, loop_state in enumerate(loop_error_states):
-            t_id = num_states + i
-            outgoing_transitions.append((loop_state, t_id, "true"))
-            incoming_transitions.append((loop_state, t_id, "true"))
 
-    # Step C: Guarantee strong connectivity via a cycle
-    for i in range(num_states):
-        t_id = transition_ids[i]
-        src_state = state_ids[i]
-        if src_state not in no_outgoing_error_states:
-            tgt_state = state_ids[(i + 1) % num_states]
-            outgoing_transitions.append((src_state, t_id, "true"))
-            incoming_transitions.append((tgt_state, t_id, "true"))
+def concrete_rows(model):
+    outgoing, incoming = [], []
+    for t, (source, target, _) in model["transitions"].items():
+        outgoing.append((source, t, "true"))
+        incoming.append((target, t, "true"))
+    return outgoing, incoming
 
-    # Step D: Add remaining transitions with random sources and targets
-    valid_src_states = [s for s in state_ids if s not in no_outgoing_error_states]
-    choice = random.choice
 
-    for i in range(num_states + len(loop_error_states), num_transitions):
-        t_id = transition_ids[i]
-        src_state = choice(valid_src_states)
-        tgt_state = choice(state_ids)
-        while src_state == tgt_state:
-            tgt_state = choice(state_ids)
+def write_model(prefix, model, outgoing, incoming, exists):
+    def write(name, rows):
+        with open(f"{prefix}-{name}.csv", "w", newline="", encoding="utf-8") as f:
+            csv.writer(f).writerows(rows)
 
-        outgoing_modified = False
-        incoming_modified = False
+    write("State", ((s, "true") for s in model["states"]))
+    write("Transition", ((t, "true") for t in model["transitions"]))
+    write("outgoing", outgoing)
+    write("incoming", incoming)
+    # The loader always reads the exists file, so it is written even when empty.
+    write("exists", exists)
 
-        if t_id in abstract_reverse_transition:
-            outgoing_modified = True
-            incoming_modified = True
-            outgoing_transitions.append((tgt_state, t_id, "unknown"))
-            incoming_transitions.append((src_state, t_id, "unknown"))
 
-        if t_id in abstract_transition_from:
-            outgoing_modified = True
-            other_src_state = choice(valid_src_states)
-            while other_src_state == src_state:
-                other_src_state = choice(valid_src_states)
-            outgoing_transitions.append((other_src_state, t_id, "unknown"))
-
-        if t_id in abstract_transition_to:
-            incoming_modified = True
-            other_tgt_state = choice(state_ids)
-            while other_tgt_state == tgt_state:
-                other_tgt_state = choice(state_ids)
-            incoming_transitions.append((other_tgt_state, t_id, "unknown"))
-
-        outgoing_transitions.append(
-            (src_state, t_id, "unknown" if outgoing_modified else "true")
-        )
-        incoming_transitions.append(
-            (tgt_state, t_id, "unknown" if incoming_modified else "true")
-        )
-
-    # 2. Save to CSV Files
+def generate(size, scenario, levels, seed, folder):
+    num_states = size * 1000 // 4
+    num_transitions = num_states * 3
+    model = generate_concrete(
+        num_states, num_transitions, scenario, random.Random(f"{seed}:{scenario}:{size}")
+    )
     os.makedirs(folder, exist_ok=True)
-    model_size = num_states + num_transitions
-    prefix = os.path.join(
-        folder, f"statechart-{scenario}-{abstraction}-{abstract_size}"
+
+    prefix = os.path.join(folder, f"statechart-{scenario}-concrete-{size}")
+    outgoing, incoming = concrete_rows(model)
+    write_model(prefix, model, outgoing, incoming, [])
+    print(f"statechart-{scenario}-concrete-{size}: {num_states} states, "
+          f"{len(model['transitions'])} transitions, "
+          f"{len(model['loop_states'])} self-loop / {len(model['no_outgoing'])} no-outgoing faults")
+
+    for level in levels:
+        rng = random.Random(f"{seed}:{scenario}:{size}:{level}")
+        outgoing, incoming, exists, stats = abstract(model, level, rng)
+        prefix = os.path.join(folder, f"statechart-{scenario}-abstract{level}-{size}")
+        write_model(prefix, model, outgoing, incoming, exists)
+        print(f"statechart-{scenario}-abstract{level}-{size}: "
+              f"{stats['applied']}/{stats['eligible']} eligible transitions uncertain "
+              + ", ".join(f"{kind}={stats[kind]}" for kind in KINDS))
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Generate concrete Statechart models and derived abstract models."
     )
+    parser.add_argument("--sizes", type=int, nargs="+", default=DEFAULT_SIZES,
+                        help="model sizes (default: 1 2 4 ... 1024)")
+    parser.add_argument("--scenarios", nargs="+", choices=SCENARIOS, default=SCENARIOS,
+                        help="scenarios (default: batch inject repair)")
+    parser.add_argument("--levels", type=int, nargs="+", default=DEFAULT_LEVELS,
+                        help="uncertainty levels in percent of eligible transitions (default: 1 5 20)")
+    parser.add_argument("--seed", type=int, default=1, help="random seed (default: 1)")
+    parser.add_argument("--folder", default="models/statechart",
+                        help="output folder (default: models/statechart)")
+    args = parser.parse_args()
+    if any(level < 0 or level > 100 for level in args.levels):
+        parser.error("--levels must be between 0 and 100")
 
-    with open(f"{prefix}-State.csv", "w", newline="", encoding="utf-8") as f:
-        csv.writer(f).writerows((s_id, "true") for s_id in state_ids)
-
-    with open(f"{prefix}-Transition.csv", "w", newline="", encoding="utf-8") as f:
-        csv.writer(f).writerows((t_id, "true") for t_id in transition_ids)
-
-    with open(f"{prefix}-outgoing.csv", "w", newline="", encoding="utf-8") as f:
-        csv.writer(f).writerows(outgoing_transitions)
-
-    with open(f"{prefix}-incoming.csv", "w", newline="", encoding="utf-8") as f:
-        csv.writer(f).writerows(incoming_transitions)
-
-    with open(f"{prefix}-exists.csv", "w", newline="", encoding="utf-8") as f:
-        csv.writer(f).writerows(
-            (t_id, "unknown") for t_id in abstract_remove_transition
-        )
-
-    print(
-        f"Successfully generated statechart {scenario}-{abstraction}! Created"
-        f" {num_states} states and {num_transitions} transitions."
-    )
+    for size in args.sizes:
+        for scenario in args.scenarios:
+            generate(size, scenario, args.levels, args.seed, args.folder)
 
 
 if __name__ == "__main__":
-    abstract_size = 1
-    max_asbtract_size = 1024
-    while abstract_size <= max_asbtract_size:
-        model_size = abstract_size * 1000
-        for scenario in ["batch", "inject", "repair"]:
-            for abstraction in ["concrete", "abstract"]:
-                generate_random_statechart(
-                    abstract_size=abstract_size,
-                    num_states=model_size // 4,
-                    num_transitions=(model_size // 4) * 3,
-                    scenario=scenario,
-                    abstraction=abstraction,
-                    folder="models/statechart2",
-                )
-        abstract_size *= 2
+    main()

@@ -152,7 +152,7 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 	static final String lengthAttributeName = "length";
 	static final String activeAttributeName = "active";
 
-//	Classes
+	//	Classes
 	PartialRelation railwayContainerClass = new PartialRelation(RailwayContainerClassName, 1);
 	PartialRelation regionClass = new PartialRelation(RegionClassName, 1);
 	PartialRelation semaphoreClass = new PartialRelation(SemaphoreClassName, 1);
@@ -164,11 +164,11 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 	PartialRelation switchClass = new PartialRelation(SwitchClassName, 1);
 	PartialRelation trainClass = new PartialRelation(TrainClassName, 1);
 
-//	Enums
+	//	Enums
 	PartialRelation positionEnum = new PartialRelation(PositionEnumName, 1);
 	PartialRelation signalEnum = new PartialRelation(SignalEnumName, 1);
 
-//	References
+	//	References
 	PartialRelation routes = new PartialRelation(routesRelationName, 2);
 	PartialRelation regions = new PartialRelation(regionsRelationName, 2);
 	PartialRelation sensors = new PartialRelation(sensorsRelationName, 2);
@@ -348,13 +348,15 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 	RelationalQuery semaphoreNeighbor;
 	RelationalQuery semaphoreNeighborLifted;
 
-	PartialRelation injectConnectedSegmentsPreconditionPartialRelation = new PartialRelation("injectConnectedSegments_precondition", 3);
+	PartialRelation injectConnectedSegmentsPreconditionPartialRelation = new PartialRelation(
+			"injectConnectedSegments_precondition", 4);
 	TransitionRule injectConnectedSegments = new TransitionRule(injectConnectedSegmentsPreconditionPartialRelation,
-			Rule.of("injectConnectedSegments", (builder, sensor, segment1,  segment3) -> builder
+			Rule.of("injectConnectedSegments", (builder, sensor, segment1,  segment3, region) -> builder
 					.clause(
 							sensorClass.call(sensor),
 							segmentClass.call(segment1),
 							segmentClass.call(segment3),
+							elements.call(region, segment1),
 							monitoredBy.call(segment1, sensor),
 							monitoredBy.call(segment3, sensor),
 							connectsTo.call(segment1, segment3),
@@ -362,12 +364,13 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 					)
 					.action(segment2 -> List.of(
 							new CreateNewActionLiteral(segment2),
+							PartialActionLiterals.modify(elements, TRUE, region, segment2),
 							PartialActionLiterals.modify(length, IntInterval.of(500), segment2),
 							PartialActionLiterals.modify(segmentClass, TRUE, segment2),
 							PartialActionLiterals.modify(connectsTo, FALSE, segment1, segment3),
 							PartialActionLiterals.modify(connectsTo, TRUE, segment1, segment2),
 							PartialActionLiterals.modify(connectsTo, TRUE, segment2, segment3),
-							PartialActionLiterals.modify(monitoredBy, TRUE, segment1, sensor))
+							PartialActionLiterals.modify(monitoredBy, TRUE, segment2, sensor))
 					)));
 
 	PartialRelation repairConnectedSegmentsPreconditionPartialRelation = new PartialRelation(
@@ -375,39 +378,39 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 	TransitionRule repairConnectedSegments = new TransitionRule(repairConnectedSegmentsPreconditionPartialRelation,
 			Rule.of("repairConnectedSegments", (builder, segment1, segment2, segment3) -> builder
 					.clause( (segment4, segment5, segment6, sensor) -> List.of(
-							segmentClass.call(segment1),
-							segmentClass.call(segment2),
-							segmentClass.call(segment3),
-							segmentClass.call(segment4),
-							segmentClass.call(segment5),
-							segmentClass.call(segment6),
-							connectsTo.call(segment1, segment2),
-							connectsTo.call(segment2, segment3),
-							connectsTo.call(segment3, segment4),
-							connectsTo.call(segment4, segment5),
-							connectsTo.call(segment5, segment6),
-							monitoredBy.call(segment1, sensor),
-							monitoredBy.call(segment2, sensor),
-							monitoredBy.call(segment3, sensor),
-							monitoredBy.call(segment4, sensor),
-							monitoredBy.call(segment5, sensor),
-							monitoredBy.call(segment6, sensor),
-							segment1.notEquivalent(segment2),
-							segment1.notEquivalent(segment3),
-							segment1.notEquivalent(segment4),
-							segment1.notEquivalent(segment5),
-							segment1.notEquivalent(segment6),
-							segment2.notEquivalent(segment3),
-							segment2.notEquivalent(segment4),
-							segment2.notEquivalent(segment5),
-							segment2.notEquivalent(segment6),
-							segment3.notEquivalent(segment4),
-							segment3.notEquivalent(segment5),
-							segment3.notEquivalent(segment6),
-							segment4.notEquivalent(segment5),
-							segment4.notEquivalent(segment6),
-							segment5.notEquivalent(segment6)
-						)
+									segmentClass.call(segment1),
+									segmentClass.call(segment2),
+									segmentClass.call(segment3),
+									segmentClass.call(segment4),
+									segmentClass.call(segment5),
+									segmentClass.call(segment6),
+									connectsTo.call(segment1, segment2),
+									connectsTo.call(segment2, segment3),
+									connectsTo.call(segment3, segment4),
+									connectsTo.call(segment4, segment5),
+									connectsTo.call(segment5, segment6),
+									monitoredBy.call(segment1, sensor),
+									monitoredBy.call(segment2, sensor),
+									monitoredBy.call(segment3, sensor),
+									monitoredBy.call(segment4, sensor),
+									monitoredBy.call(segment5, sensor),
+									monitoredBy.call(segment6, sensor),
+									segment1.notEquivalent(segment2),
+									segment1.notEquivalent(segment3),
+									segment1.notEquivalent(segment4),
+									segment1.notEquivalent(segment5),
+									segment1.notEquivalent(segment6),
+									segment2.notEquivalent(segment3),
+									segment2.notEquivalent(segment4),
+									segment2.notEquivalent(segment5),
+									segment2.notEquivalent(segment6),
+									segment3.notEquivalent(segment4),
+									segment3.notEquivalent(segment5),
+									segment3.notEquivalent(segment6),
+									segment4.notEquivalent(segment5),
+									segment4.notEquivalent(segment6),
+									segment5.notEquivalent(segment6)
+							)
 					)
 					.action(
 							new CleanupActionLiteral(segment2, true),
@@ -470,13 +473,13 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 	TransitionRule repairRouteSensor = new TransitionRule(repairRouteSensorPreconditionPartialRelation,
 			Rule.of("repairRouteSensor", (builder, route, sensor) -> builder
 					.clause((sw, swP) -> List.of(
-							routeClass.call(route),
-							sensorClass.call(sensor),
-							monitoredBy.call(sw, sensor),
-							target.call(swP, sw),
-							follows.call(route, swP),
-							not(requires.call(route, sensor))
-						)
+									routeClass.call(route),
+									sensorClass.call(sensor),
+									monitoredBy.call(sw, sensor),
+									target.call(swP, sw),
+									follows.call(route, swP),
+									not(requires.call(route, sensor))
+							)
 					)
 					.action(
 							PartialActionLiterals.modify(requires, TRUE, route, sensor)
@@ -500,15 +503,15 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 	TransitionRule repairSemaphoreNeighbor = new TransitionRule(repairSemaphoreNeighborPreconditionPartialRelation,
 			Rule.of("repairSemaphoreNeighbor", (builder, semaphore, route2) -> builder
 					.clause((route1, sensor1, sensor2, te1, te2) -> List.of(
-							exit.call(route1, semaphore),
-							requires.call(route1, sensor1),
-							monitoredBy.call(te1, sensor1),
-							connectsTo.call(te1, te2),
-							monitoredBy.call(te2, sensor2),
-							requires.call(route2, sensor2),
-							not(entry.call(route2, semaphore)),
-							route1.notEquivalent(route2)
-						)
+									exit.call(route1, semaphore),
+									requires.call(route1, sensor1),
+									monitoredBy.call(te1, sensor1),
+									connectsTo.call(te1, te2),
+									monitoredBy.call(te2, sensor2),
+									requires.call(route2, sensor2),
+									not(entry.call(route2, semaphore)),
+									route1.notEquivalent(route2)
+							)
 					)
 					.action(
 							PartialActionLiterals.modify(entry, TRUE, route2, semaphore)
@@ -528,18 +531,20 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 					)));
 
 	PartialRelation repairSwitchMonitoredPreconditionPartialRelation = new PartialRelation(
-			"repairSwitchMonitored_precondition", 1);
+			"repairSwitchMonitored_precondition", 2);
 	TransitionRule repairSwitchMonitored = new TransitionRule(repairSwitchMonitoredPreconditionPartialRelation,
-			Rule.of("repairSwitchMonitored", (builder, sw) -> builder
+			Rule.of("repairSwitchMonitored", (builder, sw, region) -> builder
 					.clause(
 							switchClass.call(sw),
+							elements.call(region, sw),
 							not(monitoredBy.call(sw, Variable.of()))
 					)
 					.action(sensor -> List.of(
-							new CreateNewActionLiteral(sensor),
-							PartialActionLiterals.modify(sensorClass, TRUE, sensor),
-							PartialActionLiterals.modify(monitoredBy, TRUE, sw, sensor)
-						)
+									new CreateNewActionLiteral(sensor),
+									PartialActionLiterals.modify(sensors, TRUE, region, sensor),
+									PartialActionLiterals.modify(sensorClass, TRUE, sensor),
+									PartialActionLiterals.modify(monitoredBy, TRUE, sw, sensor)
+							)
 					)));
 
 	PartialRelation injectSwitchSetPreconditionPartialRelation = new PartialRelation(
@@ -563,21 +568,21 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 	TransitionRule repairSwitchSet = new TransitionRule(repairSwitchSetPreconditionPartialRelation,
 			Rule.of("repairSwitchSet", (builder, sw, swCurrentPosition, swpPosition) -> builder
 					.clause((route, semaphore, swP, GO) -> List.of(
-							switchClass.call(sw),
-							positionEnum.call(swCurrentPosition),
-							positionEnum.call(swpPosition),
-							GO.isConstant(this.SIGNAL_GO),
+									switchClass.call(sw),
+									positionEnum.call(swCurrentPosition),
+									positionEnum.call(swpPosition),
+									GO.isConstant(this.SIGNAL_GO),
 
-							active.call(route),
-							entry.call(route, semaphore),
-							follows.call(route, swP),
-							target.call(swP, sw),
+									active.call(route),
+									entry.call(route, semaphore),
+									follows.call(route, swP),
+									target.call(swP, sw),
 
-							signal.call(semaphore, GO),
-							position.call(swP, swpPosition),
-							currentPosition.call(sw, swCurrentPosition),
-							swCurrentPosition.notEquivalent(swpPosition)
-						)
+									signal.call(semaphore, GO),
+									position.call(swP, swpPosition),
+									currentPosition.call(sw, swCurrentPosition),
+									swCurrentPosition.notEquivalent(swpPosition)
+							)
 					)
 					.action(
 							PartialActionLiterals.modify(currentPosition, FALSE, sw, swCurrentPosition),
@@ -635,10 +640,10 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 					)));
 
 	PartialRelation placeTrainOnRoutePreconditionPartialRelation = new PartialRelation(
-			"placeTrainOnRoute_precondition", 3);
+			"placeTrainOnRoute_precondition", 4);
 	TransitionRule placeTrainOnRoute = new TransitionRule(placeTrainOnRoutePreconditionPartialRelation,
-			Rule.of("placeTrainOnRoute", (builder, entrySegment, semaphore, STOP) -> builder
-					.clause((route, GO) -> List.of(
+			Rule.of("placeTrainOnRoute", (builder, entrySegment, semaphore, STOP, GO) -> builder
+					.clause((route) -> List.of(
 							GO.isConstant(this.SIGNAL_GO),
 							STOP.isConstant(this.SIGNAL_STOP),
 							segmentClass.call(entrySegment),
@@ -651,6 +656,7 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 					.action((train) -> List.of(
 							new CreateNewActionLiteral(train),
 							PartialActionLiterals.modify(location, TRUE, train, entrySegment),
+							PartialActionLiterals.modify(signal, FALSE, semaphore, GO),
 							PartialActionLiterals.modify(signal, TRUE, semaphore, STOP)
 					))));
 
@@ -709,7 +715,7 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 	PartialRelation moveTrainToNextRoutePreconditionPartialRelation;
 	TransitionRule moveTrainToNextRoute;
 
-    ModelSeed.Builder modelSeedBuilder;
+	ModelSeed.Builder modelSeedBuilder;
 
 	Criterion acceptanceCriterion = _ -> () -> false;
 
@@ -732,12 +738,7 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 			case "simulate" -> "batch";
 			default -> filenameScenario;
 		};
-		var filenameAbstraction = abstraction.toString().toLowerCase();
-		filenameAbstraction = switch (filenameAbstraction) {
-			case "concrete" -> "-concrete";
-			case "abstract" -> "-abstract";
-			default -> filenameScenario;
-		};
+		var filenameAbstraction = "-" + abstraction.getFileInfix();
 		fileNamePrefix = fileNamePrefix + filenameScenario + filenameAbstraction + "-" + size + "-";
 		System.out.println(fileNamePrefix);
 
@@ -976,45 +977,45 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 		}
 		case SIMULATE -> {
 			storeBuilder = storeBuilder
-				.with(TransitionSystemAdapter.builder()
-						.transition(activateRoute)
-						.transition(placeTrainOnRoute)
-						.transition(changeSwitch)
-						.transition(moveTrainOnRoute)
-						.transition(activateNextRoute)
-						.transition(moveTrainToNextRoute)
-						.transition(repairSwitchSet)
-						.accept(_ -> () -> false) // full state space exploration
-				)
-				.with(new PredicateTranslator(
-						activateRoutePreconditionPartialRelation,
-						activateRoute.rule().getPrecondition(),
-						List.of(routeClass), Set.of(), true, UNKNOWN))
-				.with(new PredicateTranslator(
-						placeTrainOnRoutePreconditionPartialRelation,
-						placeTrainOnRoute.rule().getPrecondition(),
-						List.of(segmentClass, semaphoreClass, signalEnum), Set.of(), true, UNKNOWN))
-				.with(new PredicateTranslator(
-						changeSwitchPreconditionPartialRelation,
-						changeSwitch.rule().getPrecondition(),
-						List.of(switchClass, positionEnum, positionEnum), Set.of(), true, UNKNOWN))
-				.with(new PredicateTranslator(
-						moveTrainOnRoutePreconditionPartialRelation,
-						moveTrainOnRoute.rule().getPrecondition(),
-						List.of(trainClass, trackElementClass, trackElementClass), Set.of(), true, UNKNOWN))
-				.with(new PredicateTranslator(
-						activateNextRoutePreconditionPartialRelation,
-						activateNextRoute.rule().getPrecondition(),
-						List.of(routeClass), Set.of(), true, UNKNOWN))
-				.with(new PredicateTranslator(
-						moveTrainToNextRoutePreconditionPartialRelation,
-						moveTrainToNextRoute.rule().getPrecondition(),
-						List.of(trainClass, trackElementClass, trackElementClass, routeClass, semaphoreClass,
-								semaphoreClass, signalEnum, signalEnum), Set.of(), true, UNKNOWN))
-				.with(new PredicateTranslator(
-						repairSwitchSetPreconditionPartialRelation,
-						repairSwitchSet.rule().getPrecondition(),
-						List.of(switchClass, positionEnum, positionEnum), Set.of(), true, UNKNOWN));
+					.with(TransitionSystemAdapter.builder()
+							.transition(activateRoute)
+							.transition(placeTrainOnRoute)
+							.transition(changeSwitch)
+							.transition(moveTrainOnRoute)
+							.transition(activateNextRoute)
+							.transition(moveTrainToNextRoute)
+							.transition(repairSwitchSet)
+							.accept(_ -> () -> false) // full state space exploration
+					)
+					.with(new PredicateTranslator(
+							activateRoutePreconditionPartialRelation,
+							activateRoute.rule().getPrecondition(),
+							List.of(routeClass), Set.of(), true, UNKNOWN))
+					.with(new PredicateTranslator(
+							placeTrainOnRoutePreconditionPartialRelation,
+							placeTrainOnRoute.rule().getPrecondition(),
+							List.of(segmentClass, semaphoreClass, signalEnum, signalEnum), Set.of(), true, UNKNOWN))
+					.with(new PredicateTranslator(
+							changeSwitchPreconditionPartialRelation,
+							changeSwitch.rule().getPrecondition(),
+							List.of(switchClass, positionEnum, positionEnum), Set.of(), true, UNKNOWN))
+					.with(new PredicateTranslator(
+							moveTrainOnRoutePreconditionPartialRelation,
+							moveTrainOnRoute.rule().getPrecondition(),
+							List.of(trainClass, trackElementClass, trackElementClass), Set.of(), true, UNKNOWN))
+					.with(new PredicateTranslator(
+							activateNextRoutePreconditionPartialRelation,
+							activateNextRoute.rule().getPrecondition(),
+							List.of(routeClass), Set.of(), true, UNKNOWN))
+					.with(new PredicateTranslator(
+							moveTrainToNextRoutePreconditionPartialRelation,
+							moveTrainToNextRoute.rule().getPrecondition(),
+							List.of(trainClass, trackElementClass, trackElementClass, routeClass, semaphoreClass,
+									semaphoreClass, signalEnum, signalEnum), Set.of(), true, UNKNOWN))
+					.with(new PredicateTranslator(
+							repairSwitchSetPreconditionPartialRelation,
+							repairSwitchSet.rule().getPrecondition(),
+							List.of(switchClass, positionEnum, positionEnum), Set.of(), true, UNKNOWN));
 			fireOneTransitionRules.add(activateRoute.rule().getName());
 			fireOneTransitionRules.add(placeTrainOnRoute.rule().getName());
 			fireOneTransitionRules.add(changeSwitch.rule().getName());
@@ -1032,39 +1033,39 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 		}
 		case INJECT -> {
 			storeBuilder = storeBuilder
-				.with(TransitionSystemAdapter.builder()
-						.transition(injectConnectedSegments)
-						.transition(injectPosLength)
-						.transition(injectRouteSensor)
-						.transition(injectSemaphoreNeighbor)
-						.transition(injectSwitchMonitored)
-						.transition(injectSwitchSet)
-						.accept(_ -> () -> false) // full state space exploration
-				)
-				.with(new PredicateTranslator(
-						injectConnectedSegmentsPreconditionPartialRelation,
-						injectConnectedSegments.rule().getPrecondition(),
-						List.of(sensorClass, segmentClass, segmentClass), Set.of(), true, UNKNOWN))
-				.with(new PredicateTranslator(
-						injectPosLengthPreconditionPartialRelation,
-						injectPosLength.rule().getPrecondition(),
-						List.of(segmentClass), Set.of(), true, UNKNOWN))
-				.with(new PredicateTranslator(
-						injectRouteSensorPreconditionPartialRelation,
-						injectRouteSensor.rule().getPrecondition(),
-						List.of(routeClass, sensorClass), Set.of(), true, UNKNOWN))
-				.with(new PredicateTranslator(
-						injectSemaphoreNeighborPreconditionPartialRelation,
-						injectSemaphoreNeighbor.rule().getPrecondition(),
-						List.of(semaphoreClass, routeClass), Set.of(), true, UNKNOWN))
-				.with(new PredicateTranslator(
-						injectSwitchMonitoredPreconditionPartialRelation,
-						injectSwitchMonitored.rule().getPrecondition(),
-						List.of(switchClass, sensorClass), Set.of(), true, UNKNOWN))
-				.with(new PredicateTranslator(
-						injectSwitchSetPreconditionPartialRelation,
-						injectSwitchSet.rule().getPrecondition(),
-						List.of(switchClass, positionEnum, positionEnum), Set.of(), true, UNKNOWN));
+					.with(TransitionSystemAdapter.builder()
+							.transition(injectConnectedSegments)
+							.transition(injectPosLength)
+							.transition(injectRouteSensor)
+							.transition(injectSemaphoreNeighbor)
+							.transition(injectSwitchMonitored)
+							.transition(injectSwitchSet)
+							.accept(_ -> () -> false) // full state space exploration
+					)
+					.with(new PredicateTranslator(
+							injectConnectedSegmentsPreconditionPartialRelation,
+							injectConnectedSegments.rule().getPrecondition(),
+							List.of(sensorClass, segmentClass, segmentClass, regionClass), Set.of(), true, UNKNOWN))
+					.with(new PredicateTranslator(
+							injectPosLengthPreconditionPartialRelation,
+							injectPosLength.rule().getPrecondition(),
+							List.of(segmentClass), Set.of(), true, UNKNOWN))
+					.with(new PredicateTranslator(
+							injectRouteSensorPreconditionPartialRelation,
+							injectRouteSensor.rule().getPrecondition(),
+							List.of(routeClass, sensorClass), Set.of(), true, UNKNOWN))
+					.with(new PredicateTranslator(
+							injectSemaphoreNeighborPreconditionPartialRelation,
+							injectSemaphoreNeighbor.rule().getPrecondition(),
+							List.of(semaphoreClass, routeClass), Set.of(), true, UNKNOWN))
+					.with(new PredicateTranslator(
+							injectSwitchMonitoredPreconditionPartialRelation,
+							injectSwitchMonitored.rule().getPrecondition(),
+							List.of(switchClass, sensorClass), Set.of(), true, UNKNOWN))
+					.with(new PredicateTranslator(
+							injectSwitchSetPreconditionPartialRelation,
+							injectSwitchSet.rule().getPrecondition(),
+							List.of(switchClass, positionEnum, positionEnum), Set.of(), true, UNKNOWN));
 			fireOneTransitionRules.add(injectConnectedSegments.rule().getName());
 			fireOneTransitionRules.add(injectPosLength.rule().getName());
 			fireOneTransitionRules.add(injectRouteSensor.rule().getName());
@@ -1108,7 +1109,7 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 					.with(new PredicateTranslator(
 							repairSwitchMonitoredPreconditionPartialRelation,
 							repairSwitchMonitored.rule().getPrecondition(),
-							List.of(switchClass), Set.of(), true, UNKNOWN))
+							List.of(switchClass, regionClass), Set.of(), true, UNKNOWN))
 					.with(new PredicateTranslator(
 							repairSwitchSetPreconditionPartialRelation,
 							repairSwitchSet.rule().getPrecondition(),
@@ -1494,6 +1495,15 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 		case SIMULATE -> simulate(steps);
 		case INJECT, REPAIR -> transformAndRecheck(steps);
 		default -> throw new IllegalArgumentException("Invalid scenario for this measurement: " + scenario);
+		}
+	}
+
+	@Override
+	public void transformAndRecheck(int steps) {
+		if (Objects.requireNonNull(scenario) == MeasurementScenario.SIMULATE) {
+			simulate(steps);
+		} else {
+			super.transformAndRecheck(steps);
 		}
 	}
 

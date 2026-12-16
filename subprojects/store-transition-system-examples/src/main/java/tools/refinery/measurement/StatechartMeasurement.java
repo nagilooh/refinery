@@ -68,13 +68,13 @@ public class StatechartMeasurement extends MeasurementBase {
 	static final String activeAttributeName = "active";
 
 
-    PartialRelation stateClass = new PartialRelation(StateClassName, 1);
+	PartialRelation stateClass = new PartialRelation(StateClassName, 1);
 	PartialRelation transitionClass = new PartialRelation(TransitionClassName, 1);
-    PartialRelation outgoingTransition = new PartialRelation(outgoingTransitionRelationName, 2);
+	PartialRelation outgoingTransition = new PartialRelation(outgoingTransitionRelationName, 2);
 	PartialRelation incomingTransition = new PartialRelation(incomingTransitionRelationName, 2);
-    PartialRelation source = new PartialRelation(sourceRelationName, 2);
+	PartialRelation source = new PartialRelation(sourceRelationName, 2);
 	PartialRelation sourceInvalidMultiplicity = new PartialRelation("source::invalidMultiplicity", 1);
-    PartialRelation target = new PartialRelation(targetRelationName, 2);
+	PartialRelation target = new PartialRelation(targetRelationName, 2);
 	PartialRelation targetInvalidMultiplicity = new PartialRelation("target::invalidMultiplicity", 1);
 
 	PartialRelation active = new PartialRelation(activeAttributeName, 1);
@@ -109,21 +109,21 @@ public class StatechartMeasurement extends MeasurementBase {
 
 	Metamodel metamodel = builder.build();
 
-    PartialRelation stateTransitionPreconditionPartialRelation = new PartialRelation("stateTransition_precondition", 3);
-    TransitionRule stateTransition = new TransitionRule(stateTransitionPreconditionPartialRelation,
-            Rule.of("stateTransition", (builder, t, from, to) -> builder
-            .clause(
-                    transitionClass.call(t),
-					stateClass.call(from),
-					stateClass.call(to),
-                    outgoingTransition.call(from, t),
-                    incomingTransition.call(to, t),
-					active.call(from)
-            )
-            .action(
-					PartialActionLiterals.modify(active, FALSE, from),
-					PartialActionLiterals.modify(active, TRUE, to)
-            )));
+	PartialRelation stateTransitionPreconditionPartialRelation = new PartialRelation("stateTransition_precondition", 3);
+	TransitionRule stateTransition = new TransitionRule(stateTransitionPreconditionPartialRelation,
+			Rule.of("stateTransition", (builder, t, from, to) -> builder
+					.clause(
+							transitionClass.call(t),
+							stateClass.call(from),
+							stateClass.call(to),
+							outgoingTransition.call(from, t),
+							incomingTransition.call(to, t),
+							active.call(from)
+					)
+					.action(
+							PartialActionLiterals.modify(active, FALSE, from),
+							PartialActionLiterals.modify(active, TRUE, to)
+					)));
 
 	PartialRelation injectLoopPreconditionPartialRelation = new PartialRelation("injectLoop_precondition", 1);
 	TransitionRule injectLoop = new TransitionRule(injectLoopPreconditionPartialRelation,
@@ -132,12 +132,12 @@ public class StatechartMeasurement extends MeasurementBase {
 							stateClass.call(s)
 					)
 					.action(t -> List.of(
-							new CreateNewActionLiteral(t),
-							PartialActionLiterals.modify(transitionClass, TRUE, t),
-							PartialActionLiterals.modify(outgoingTransition, TRUE, s, t),
-							PartialActionLiterals.modify(incomingTransition, TRUE, s, t)
-					)
-			)));
+									new CreateNewActionLiteral(t),
+									PartialActionLiterals.modify(transitionClass, TRUE, t),
+									PartialActionLiterals.modify(outgoingTransition, TRUE, s, t),
+									PartialActionLiterals.modify(incomingTransition, TRUE, s, t)
+							)
+					)));
 
 	PartialRelation repairLoopPreconditionPartialRelation = new PartialRelation("repairLoop_precondition", 2);
 	TransitionRule repairLoop = new TransitionRule(repairLoopPreconditionPartialRelation,
@@ -189,7 +189,7 @@ public class StatechartMeasurement extends MeasurementBase {
 
 
 
-    ModelSeed.Builder modelSeedBuilder;
+	ModelSeed.Builder modelSeedBuilder;
 
 	public void init(int size, MeasurementScenario scenario, Abstraction abstraction, boolean visualize) {
 		this.visualize = visualize;
@@ -210,12 +210,7 @@ public class StatechartMeasurement extends MeasurementBase {
 			case "simulate" -> "batch";
 			default -> filenameScenario;
 		};
-		var filenameAbstraction = abstraction.toString().toLowerCase();
-		filenameAbstraction = switch (filenameAbstraction) {
-			case "concrete" -> "-concrete";
-			case "abstract" -> "-abstract";
-			default -> filenameScenario;
-		};
+		var filenameAbstraction = "-" + abstraction.getFileInfix();
 		fileNamePrefix = fileNamePrefix + filenameScenario + filenameAbstraction + "-" + size + "-";
 		System.out.println(fileNamePrefix);
 
@@ -292,7 +287,7 @@ public class StatechartMeasurement extends MeasurementBase {
 					.with(new PredicateTranslator(
 							repairNoOutgoingPreconditionPartialRelation,
 							repairNoOutgoing.rule().getPrecondition(),
-							List.of(stateClass, stateClass), Set.of(), true, UNKNOWN))
+							List.of(stateClass), Set.of(), true, UNKNOWN))
 			;
 			fireOneTransitionRules.add(repairLoop.rule().getName());
 			fireOneTransitionRules.add(repairNoOutgoing.rule().getName());
@@ -365,10 +360,10 @@ public class StatechartMeasurement extends MeasurementBase {
 				.seed(MultiObjectTranslator.COUNT_SYMBOL, builder -> {
 					for (var valueEntry : existsSet.entrySet()) {
 						switch (valueEntry.getValue()) {
-							case TRUE -> builder.put(valueEntry.getKey(), CardinalityIntervals.ONE);
-							case FALSE -> builder.put(valueEntry.getKey(), CardinalityIntervals.NONE);
-							case UNKNOWN -> builder.put(valueEntry.getKey(), CardinalityIntervals.SET);
-							case ERROR -> builder.put(valueEntry.getKey(), CardinalityIntervals.ERROR);
+						case TRUE -> builder.put(valueEntry.getKey(), CardinalityIntervals.ONE);
+						case FALSE -> builder.put(valueEntry.getKey(), CardinalityIntervals.NONE);
+						case UNKNOWN -> builder.put(valueEntry.getKey(), CardinalityIntervals.LONE);
+						case ERROR -> builder.put(valueEntry.getKey(), CardinalityIntervals.ERROR);
 						}
 					}
 					builder.reducedValue(CardinalityIntervals.ONE);
@@ -471,7 +466,7 @@ public class StatechartMeasurement extends MeasurementBase {
 
 		this.modelSeed = this.modelSeedBuilder.build();
 		super.init();
-    }
+	}
 
 	@Override
 	protected boolean renderTransitionsToAlreadyVisitedStates() {
