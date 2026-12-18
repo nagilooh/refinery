@@ -15,10 +15,17 @@ XML_PATH = ROOT / "xmls" / "transitions.xml"
 
 CSV_PATTERN = re.compile(
     r"^(?P<model_domain>.+?)-(?P<file_scenario>batch|inject|repair)-"
-    r"(?:(?P<abstraction>abstract|concrete)-)?(?P<size>\d+)-(?P<suffix>.+)\.csv$"
+    r"(?:(?P<abstraction>abstract\d+|concrete)-)?(?P<size>\d+)-(?P<suffix>.+)\.csv$"
 )
 SCENARIO_ORDER = {"simulate": 0, "inject": 1, "repair": 2}
-ABSTRACTION_ORDER = {"concrete": 0, "abstract": 1}
+
+
+def abstraction_order(abstraction: str) -> int:
+    return 0 if abstraction == "concrete" else 1 + int(abstraction[len("abstract"):])
+
+
+def abstraction_option(abstraction: str) -> str:
+    return abstraction if abstraction == "concrete" else "abstract_" + abstraction[len("abstract"):]
 
 
 @dataclass
@@ -114,7 +121,7 @@ def write_sets(configurations: list[Configuration]) -> dict[str, str]:
         key=lambda item: (
             item[0][0],
             SCENARIO_ORDER[item[0][1]],
-            ABSTRACTION_ORDER[item[0][2]],
+            abstraction_order(item[0][2]),
         ),
     ):
         set_name = group[0].set_name
@@ -144,7 +151,7 @@ def write_benchmark_xml(set_files: dict[str, str]) -> None:
         return (
             domain,
             SCENARIO_ORDER[scenario],
-            ABSTRACTION_ORDER[abstraction],
+            abstraction_order(abstraction),
         )
 
     for run_name in sorted(
@@ -157,7 +164,7 @@ def write_benchmark_xml(set_files: dict[str, str]) -> None:
             f'''  <rundefinition name="{run_name}">
     <option name="-domain">{domain}</option>
     <option name="-scenario">{scenario}</option>
-    <option name="-abstraction">{abstraction}</option>
+    <option name="-abstraction">{abstraction_option(abstraction)}</option>
     <tasks name="{run_name}">
       <includesfile>../input/{set_name}</includesfile>
     </tasks>

@@ -33,7 +33,7 @@ from typing import Dict, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_INPUT_DIR = ROOT / "input" / "models" / "trainbenchmark"
-DEFAULT_OUTPUT_DIR = ROOT / "output" / "trainbenchmark_transitions"
+DEFAULT_OUTPUT_DIR = DEFAULT_INPUT_DIR
 DEFAULT_LEVELS = (1, 5, 20)
 MODEL_FILE_PATTERN = re.compile(
     r"^railway-(?P<scenario>batch|inject|repair)-concrete-"
@@ -397,8 +397,6 @@ def main() -> None:
     output_dir = args.output_dir.resolve()
     if not input_dir.is_dir():
         parser.error(f"input directory does not exist: {input_dir}")
-    if output_dir == input_dir or input_dir in output_dir.parents:
-        parser.error("output directory must not be the input directory or inside it")
 
     scenario = "batch" if args.scenario == "simulate" else args.scenario
     models = find_models(input_dir, scenario, args.size)

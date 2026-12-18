@@ -71,8 +71,7 @@ public class RefineryCli {
 					.addCommand("check", checkCommand, "v")
 					.addCommand("concretize", concretizeCommand, "c")
 					.addCommand("generate", generateCommand, "g")
-					.addCommand("measure-transition", new MeasureTransitionCommand(), "m")
-					.addCommand("abstract", new AbstractCommand(), "a");
+					.addCommand("measure-transition", new MeasureTransitionCommand(), "m");
 			if (showGraphicalOutput) {
 				builder.addCommand("render", renderCommand, "r");
 			}
