@@ -8,7 +8,6 @@ import java.util.Map;
 
 public interface MeasurementCase {
 	void init(int size, MeasurementScenario scenario, Abstraction abstraction, boolean visualize) throws IOException;
-	void run(int steps);
 	void finish();
 	void check();
 	void transformAndRecheck(int steps);

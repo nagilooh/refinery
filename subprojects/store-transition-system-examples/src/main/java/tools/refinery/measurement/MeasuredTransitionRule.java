@@ -9,39 +9,87 @@ import java.util.List;
 
 public record MeasuredTransitionRule(Transition transition, TransitionType transitionType) {
 
-	public record TransitionTimes(long transitionTime, long propagationTime, long flushTime) {
+	public record TransitionTimes(long mergeTime, long mergePropagationTime, long mergeFlushTime,
+								  long transitionTime, long propagationTime, long flushTime) {
+		public static final long NOT_MEASURED = -1;
+
+		public TransitionTimes(long transitionTime, long propagationTime, long flushTime) {
+			this(NOT_MEASURED, NOT_MEASURED, NOT_MEASURED, transitionTime, propagationTime, flushTime);
+		}
+	}
+
+	/**
+	 * What happened when an activation was fired.
+	 */
+	public enum FiringOutcome {
+		/** Merge and action succeeded, and both propagations were accepted. */
+		OK,
+		/** Merging the precondition to TRUE failed. */
+		MERGE_FAILED,
+		/** The propagation after the merge was rejected. */
+		MERGE_REJECTED,
+		/** The action failed. */
+		ACTION_FAILED,
+		/** The propagation after the action was rejected. */
+		ACTION_REJECTED,
+		/** Fired without checking (not through {@link MeasurementBase#fireTransition}). */
+		UNCHECKED;
+
+		public boolean isSuccessful() {
+			return this == OK || this == UNCHECKED;
+		}
 	}
 
 	public record TransitionStats(String transitionName, Tuple tuple,
 								  TransitionTimes transitionTimes, int modelSize,
-								  int activationCountBefore, int activationCountAfter, int changeSize) {
+								  int activationCountBefore, int activationCountAfter, int changeSize,
+								  FiringOutcome outcome, boolean excluded) {
+		public TransitionStats(Activation activation, TransitionTimes transitionTimes, int modelSize,
+							   int activationCountBefore, int activationCountAfter, int changeSize,
+							   FiringOutcome outcome, boolean excluded) {
+			this(activation.transition().transition().toString(), activation.tuple(), transitionTimes, modelSize,
+					activationCountBefore, activationCountAfter, changeSize, outcome, excluded);
+		}
+
 		public TransitionStats(Activation activation, TransitionTimes transitionTimes, int modelSize,
 							   int activationCountBefore, int activationCountAfter, int changeSize) {
-			this(activation.transition().transition().toString(), activation.tuple(), transitionTimes, modelSize,
-					activationCountBefore, activationCountAfter, changeSize);
+			this(activation, transitionTimes, modelSize, activationCountBefore, activationCountAfter, changeSize,
+					FiringOutcome.UNCHECKED, false);
 		}
 	}
 
+	/**
+	 * Fire the action for the activation without merging its precondition.
+	 */
 	public boolean fire(Tuple tuple) {
-		switch (transitionType) {
-			case FIRE_ONE -> {
-				return transition.fireAction(tuple);
-			}
-			case FIRE_ALL -> {
-				var activations = getAllActivationsWithPartialMatch(tuple);
-				return fireAll(activations);
-			}
-			default -> throw new IllegalArgumentException("Unknown transition type: " + transitionType);
-		}
+		return fireActions(resolveActivations(tuple));
 	}
 
-	// TODO: Could be public and measured directly, excluding the collection of the activations.
-	private boolean fireAll(List<Tuple> tuples) {
-		if (transitionType != TransitionType.FIRE_ALL) {
-			throw new IllegalArgumentException("fireAll is false, cannot call fireAll.");
+	public List<Tuple> resolveActivations(Tuple tuple) {
+		return switch (transitionType) {
+			case FIRE_ONE -> List.of(tuple);
+			case FIRE_ALL -> getAllActivationsWithPartialMatch(tuple);
+		};
+	}
+
+	/**
+	 * Merge the precondition of each activation to TRUE.
+	 */
+	public boolean mergePreconditions(List<Tuple> activations) {
+		for (var activation : activations) {
+			if (!transition.mergePreconditionTrue(activation)) {
+				return false;
+			}
 		}
-		for (var tuple : tuples) {
-			if (!transition().fireAction(tuple)) {
+		return true;
+	}
+
+	/**
+	 * Fire the action of each activation.
+	 */
+	public boolean fireActions(List<Tuple> activations) {
+		for (var activation : activations) {
+			if (!transition.fireAction(activation)) {
 				return false;
 			}
 		}

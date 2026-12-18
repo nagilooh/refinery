@@ -1,5 +1,6 @@
 package tools.refinery.measurement;
 
+import org.jspecify.annotations.NonNull;
 import tools.refinery.logic.dnf.RelationalQuery;
 import tools.refinery.store.dse.propagation.PropagationAdapter;
 import tools.refinery.store.dse.transition.DesignSpaceExplorationAdapter;
@@ -76,6 +77,16 @@ public abstract class MeasurementBase implements MeasurementCase {
 		this.transitionsOnly = transitionsOnly;
 	}
 
+	protected String inputFolder;
+
+	public void setInputFolder(String inputFolder) {
+		this.inputFolder = inputFolder;
+	}
+
+	protected String getInputFolder(String defaultFolder) {
+		return inputFolder == null ? defaultFolder : inputFolder;
+	}
+
 	protected ReasoningBuilder createReasoningBuilder() {
 		var builder = concreteReasoning ? ReasoningAdapter.concreteBuilder() : ReasoningAdapter.builder();
 		return builder.transitionsOnly(transitionsOnly);
@@ -134,7 +145,6 @@ public abstract class MeasurementBase implements MeasurementCase {
 		for (int step = 0; step < steps; step++) {
 			System.out.println("Step " + (step + 1) + " of " + steps);
 			for (int i = 0; i < measuredTransitionRules.size(); i++) {
-				var prevVersion = currentVersion;
 				var transition = measuredTransitionRules.values().stream().toList().get(i);
 				var activationCursor = transition.transition().getAllActivationsAsResultSet().getAll();
 				List<Activation> activationList = new ArrayList<>();
@@ -152,49 +162,10 @@ public abstract class MeasurementBase implements MeasurementCase {
 					continue;
 				}
 				var randomActivation = activationList.get((random.nextInt(activationList.size())));
-
-				var modelSize = getTupleSize();
-				var activationCountBefore = getActivationCount();
-				var transitionTimes = fireTransition(randomActivation);
-				var activationCountAfter = getActivationCount();
-				var changeSize = getDiffSize(prevVersion, currentVersion);
-				transitionStats.add(new MeasuredTransitionRule.TransitionStats(randomActivation, transitionTimes,
-						modelSize, activationCountBefore, activationCountAfter, changeSize));
+				fireAndRecord(randomActivation);
 			}
-//			check();
 		}
 	}
-
-    /**
-     * Run a number of random exploration steps using the transition system activations.
-     */
-    public void run(int steps) {
-		if (visualize) {
-			stateSpaceStore.addState(currentVersion, stateCoderAdapter.calculateModelCode(), false, false);
-		}
-        for (int i = 0; i < steps; i++) {
-			var prevVersion = currentVersion;
-			List<Activation> activations = getActivations();
-			if (activations.isEmpty()) {
-				System.out.println("No more activations available, stopping exploration.");
-			}
-			var repairActivations =
-					activations.stream().filter(a -> a.transition().toString().contains("repair")).toList();
-			if (!repairActivations.isEmpty()) {
-				System.out.println("Repair activations available, prioritizing repair activations.");
-				activations = repairActivations;
-			}
-            var randomActivation = activations.get((random.nextInt(activations.size())));
-
-			var modelSize = getTupleSize();
-			var activationCountBefore = getActivationCount();
-			var transitionTimes = fireTransition(randomActivation);
-			var activationCountAfter = getActivationCount();
-			var changeSize = getDiffSize(prevVersion, currentVersion);
-			transitionStats.add(new MeasuredTransitionRule.TransitionStats(randomActivation, transitionTimes,
-					modelSize, activationCountBefore, activationCountAfter, changeSize));
-        }
-    }
 
     /**
      * Finish the measurement and release the model. Only the plain-valued results
@@ -232,35 +203,101 @@ public abstract class MeasurementBase implements MeasurementCase {
         manager.startExploration(this.currentVersion);
     }
 
-    /**
-     * Fire a single activation
-     */
-    protected MeasuredTransitionRule.TransitionTimes fireTransition(Activation activation) {
-        Version lastVersion = null;
-        if (visualize) {
-            lastVersion = this.currentVersion;
-        }
-		var transitionStartTime = System.nanoTime();
-        var result = activation.fire();
-		var transitionEndTime = System.nanoTime();
-		if (!result) {
-			System.out.println("Activation failed to fire: " + activation);
-			return null;
+	protected record FiringResult(MeasuredTransitionRule.TransitionTimes times,
+								  MeasuredTransitionRule.FiringOutcome outcome, boolean excluded) {
+	}
+
+	protected MeasuredTransitionRule.TransitionStats fireAndRecord(Activation activation) {
+		var prevVersion = currentVersion;
+		var modelSize = getTupleSize();
+		var activationCountBefore = getActivationCount();
+		var result = fireTransition(activation);
+		var activationCountAfter = getActivationCount();
+		var changeSize = getDiffSize(prevVersion, currentVersion);
+		var stats = new MeasuredTransitionRule.TransitionStats(activation, result.times(), modelSize,
+				activationCountBefore, activationCountAfter, changeSize, result.outcome(), result.excluded());
+		transitionStats.add(stats);
+		return stats;
+	}
+
+	protected FiringResult fireTransition(Activation activation) {
+		final long notMeasured = MeasuredTransitionRule.TransitionTimes.NOT_MEASURED;
+		var lastVersion = this.currentVersion;
+		var rule = activation.transition();
+		// Collecting the activations covered by a FIRE_ALL activation is not part of the measured firing.
+		var tuples = rule.resolveActivations(activation.tuple());
+		long mergePropagationTime = notMeasured;
+		long mergeFlushTime = notMeasured;
+		long transitionTime = notMeasured;
+		long propagationTime = notMeasured;
+		var outcome = MeasuredTransitionRule.FiringOutcome.OK;
+
+		var startTime = System.nanoTime();
+		var merged = rule.mergePreconditions(tuples);
+		long mergeTime = System.nanoTime() - startTime;
+		if (!merged) {
+			outcome = MeasuredTransitionRule.FiringOutcome.MERGE_FAILED;
+		} else {
+			startTime = System.nanoTime();
+			var mergeRejected = propagationAdapter.propagate().isRejected();
+			mergePropagationTime = System.nanoTime() - startTime;
+			if (mergeRejected) {
+				outcome = MeasuredTransitionRule.FiringOutcome.MERGE_REJECTED;
+			} else {
+				startTime = System.nanoTime();
+				queryEngine.flushChanges();
+				mergeFlushTime = System.nanoTime() - startTime;
+
+				startTime = System.nanoTime();
+				var fired = rule.fireActions(tuples);
+				transitionTime = System.nanoTime() - startTime;
+				if (!fired) {
+					outcome = MeasuredTransitionRule.FiringOutcome.ACTION_FAILED;
+				} else {
+					startTime = System.nanoTime();
+					var rejected = propagationAdapter.propagate().isRejected();
+					propagationTime = System.nanoTime() - startTime;
+					if (rejected) {
+						outcome = MeasuredTransitionRule.FiringOutcome.ACTION_REJECTED;
+					}
+				}
+			}
 		}
-		var propagationStartTime = System.nanoTime();
-        propagationAdapter.propagate();
-		var propagationEndTime = System.nanoTime();
+
+		if (outcome != MeasuredTransitionRule.FiringOutcome.OK) {
+			model.restore(lastVersion);
+			queryEngine.flushChanges();
+			var message = "Firing " + activation + " failed: " + outcome;
+			if (scenario == MeasurementScenario.SIMULATE) {
+				throw new IllegalStateException(message);
+			}
+			System.out.println(message);
+			return new FiringResult(new MeasuredTransitionRule.TransitionTimes(mergeTime, mergePropagationTime,
+					mergeFlushTime, transitionTime, propagationTime, notMeasured), outcome, false);
+		}
+
 		this.currentVersion = model.commit();
 		if (visualize) {
 			stateSpaceStore.addState(currentVersion, stateCoderAdapter.calculateModelCode(), false, false);
-			stateSpaceStore.addTransition(lastVersion, this.currentVersion, activation.transition().transition().toString(), activation.tuple());
+			stateSpaceStore.addTransition(lastVersion, this.currentVersion,
+					activation.transition().transition().toString(), activation.tuple());
 		}
-		var flushStartTime = System.nanoTime();
-        queryEngine.flushChanges();
-		var flushEndTime = System.nanoTime();
-		return new MeasuredTransitionRule.TransitionTimes(transitionEndTime - transitionStartTime,
-				propagationEndTime - propagationStartTime, flushEndTime - flushStartTime);
-    }
+		startTime = System.nanoTime();
+		queryEngine.flushChanges();
+		long flushTime = System.nanoTime() - startTime;
+		var times = new MeasuredTransitionRule.TransitionTimes(mergeTime, mergePropagationTime, mergeFlushTime,
+				transitionTime, propagationTime, flushTime);
+
+		var excluded = dseAdapter.checkExclude();
+		if (excluded) {
+			var message = "Firing " + activation + " led to an excluded state";
+			if (scenario == MeasurementScenario.SIMULATE) {
+				throw new IllegalStateException(message);
+			}
+			System.out.println(message);
+		}
+		return new FiringResult(times, outcome, excluded);
+	}
 
     /**
      * Collect all activations from the transition system adapter.

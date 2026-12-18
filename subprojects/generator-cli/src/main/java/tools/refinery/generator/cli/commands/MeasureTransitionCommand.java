@@ -74,7 +74,12 @@ public class MeasureTransitionCommand implements Command {
 			"changeSize",
 			"transitionTime",
 			"propagationTime",
-			"flushTime"
+			"flushTime",
+			"mergeTime",
+			"mergePropagationTime",
+			"mergeFlushTime",
+			"outcome",
+			"excluded"
 	));
 
 
@@ -307,7 +312,12 @@ public class MeasureTransitionCommand implements Command {
 						String.valueOf(stats.changeSize()),
 						String.valueOf(stats.transitionTimes().transitionTime()),
 						String.valueOf(stats.transitionTimes().propagationTime()),
-						String.valueOf(stats.transitionTimes().flushTime())
+						String.valueOf(stats.transitionTimes().flushTime()),
+						String.valueOf(stats.transitionTimes().mergeTime()),
+						String.valueOf(stats.transitionTimes().mergePropagationTime()),
+						String.valueOf(stats.transitionTimes().mergeFlushTime()),
+						stats.outcome().name(),
+						String.valueOf(stats.excluded())
 				)).toList());
 	}
 }

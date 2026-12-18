@@ -1131,7 +1131,7 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 		default -> throw new IllegalArgumentException("Invalid scenario for this measurement: " + scenario);
 		}
 
-		String pathToCsvFolder = "input/models/trainbenchmark";
+		String pathToCsvFolder = getInputFolder("input/models/trainbenchmark");
 
 		signalEnumMap.put("Signal::FAILURE", Tuple.of(SIGNAL_FAILURE));
 		signalEnumMap.put("Signal::STOP", Tuple.of(SIGNAL_STOP));
@@ -1486,16 +1486,6 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 		System.out.println("semaphoreNeighbor: " + resultSetSemaphoreNeighbor.size());
 		System.out.println("connectedSegments: " + resultSetConnectedSegments.size());
 		return MeasurementResult.MAX_STEPS_REACHED;
-	}
-
-	@Override
-	public void run(int steps) {
-		switch (scenario) {
-		case QUERY -> runQueries(steps);
-		case SIMULATE -> simulate(steps);
-		case INJECT, REPAIR -> transformAndRecheck(steps);
-		default -> throw new IllegalArgumentException("Invalid scenario for this measurement: " + scenario);
-		}
 	}
 
 	@Override
