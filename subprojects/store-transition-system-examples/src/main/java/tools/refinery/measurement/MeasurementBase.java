@@ -380,7 +380,7 @@ public abstract class MeasurementBase implements MeasurementCase {
 			firingContext = MeasuredTransitionRule.FiringContext.step(step);
 			for (var transition : transitions) {
 				var activationCursor = transition.getAllActivations().getAll();
-				var tuples = new ArrayList<Tuple>();
+				List<Tuple> tuples = new ArrayList<>();
 				while (activationCursor.move()) {
 					var tuple = activationCursor.getKey();
 					if (transition.transitionType() == TransitionType.FIRE_ALL) {
@@ -392,6 +392,10 @@ public abstract class MeasurementBase implements MeasurementCase {
 					continue;
 				}
 				tuples.sort(null);
+				if (transition.transitionType() == TransitionType.FIRE_ALL) {
+					// Each prefix is a candidate once, however many activations it covers.
+					tuples = tuples.stream().distinct().toList();
+				}
 				fireAndRecord(new Activation(transition, tuples.get(random.nextInt(tuples.size()))));
 			}
 		}
