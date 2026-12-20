@@ -24,21 +24,8 @@ import static tools.refinery.logic.literal.Literals.not;
 import static tools.refinery.logic.term.truthvalue.TruthValue.*;
 
 public class StatechartMeasurement extends MeasurementBase {
-
-
-	Map<Tuple, TruthValue> stateClassSet = new HashMap<>();
-	Map<Tuple, TruthValue> transitionClassSet = new HashMap<>();
-
-	Map<Tuple, TruthValue> outgoingTransitionSet = new HashMap<>();
-	Map<Tuple, TruthValue> incomingTransitionSet = new HashMap<>();
-	Map<Tuple, TruthValue> sourceSet = new HashMap<>();
-	Map<Tuple, TruthValue> targetSet = new HashMap<>();
 	Map<Tuple, TruthValue> existsSet = new HashMap<>();
-
 	Map<Tuple, TruthValue> activeSet = new HashMap<>();
-
-
-
 
 	static final String StateClassName = "State";
 	static final String TransitionClassName = "Transition";
@@ -62,6 +49,13 @@ public class StatechartMeasurement extends MeasurementBase {
 	PartialRelation targetInvalidMultiplicity = new PartialRelation("target::invalidMultiplicity", 1);
 
 	PartialRelation active = new PartialRelation(activeAttributeName, 1);
+
+	Map<Tuple, TruthValue> stateClassSet = inputMap(classMaps, stateClass);
+	Map<Tuple, TruthValue> transitionClassSet = inputMap(classMaps, transitionClass);
+	Map<Tuple, TruthValue> outgoingTransitionSet = inputMap(relationMaps, outgoingTransition);
+	Map<Tuple, TruthValue> incomingTransitionSet = inputMap(relationMaps, incomingTransition);
+	Map<Tuple, TruthValue> sourceSet = inputMap(relationMaps, source);
+	Map<Tuple, TruthValue> targetSet = inputMap(relationMaps, target);
 
 
 	MetamodelBuilder builder = Metamodel.builder()
@@ -195,13 +189,6 @@ public class StatechartMeasurement extends MeasurementBase {
 
 	@Override
 	protected void configureDomain() {
-		classMaps.put(StateClassName, stateClassSet);
-		classMaps.put(TransitionClassName, transitionClassSet);
-		relationMaps.put(outgoingTransitionRelationName, outgoingTransitionSet);
-		relationMaps.put(incomingTransitionRelationName, incomingTransitionSet);
-		relationMaps.put(sourceRelationName, sourceSet);
-		relationMaps.put(targetRelationName, targetSet);
-
 		storeBuilder = storeBuilder.with(new BasePredicateTranslator(active, List.of(stateClass), Set.of(), UNKNOWN,
 				new ConcretizationSettings(true, true)));
 	}
@@ -209,7 +196,6 @@ public class StatechartMeasurement extends MeasurementBase {
 	@Override
 	protected List<ScenarioRule> getScenarioRules(MeasurementScenario scenario) {
 		return switch (scenario) {
-			case QUERY -> List.of();
 			case SIMULATE -> List.of(
 					ScenarioRule.fireOne(stateTransition, transitionClass, stateClass, stateClass));
 			case INJECT -> List.of(

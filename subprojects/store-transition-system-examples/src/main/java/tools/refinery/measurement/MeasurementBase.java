@@ -22,6 +22,7 @@ import tools.refinery.store.reasoning.ReasoningMode;
 import tools.refinery.store.reasoning.ReasoningStoreAdapter;
 import tools.refinery.store.reasoning.interpretation.PartialNeighborhoodCalculator;
 import tools.refinery.store.reasoning.literal.Concreteness;
+import tools.refinery.store.reasoning.representation.AnyPartialSymbol;
 import tools.refinery.store.reasoning.representation.PartialRelation;
 import tools.refinery.store.reasoning.representation.PartialSymbol;
 import tools.refinery.store.reasoning.seed.ModelSeed;
@@ -34,7 +35,6 @@ import tools.refinery.store.representation.Symbol;
 import tools.refinery.store.statecoding.StateCoderAdapter;
 import tools.refinery.store.transition.system.TransitionSystemAdapter;
 import tools.refinery.store.transition.system.statespace.TransitionRule;
-import tools.refinery.store.transition.system.strategy.TransitionSystemStoreManager;
 import tools.refinery.store.dse.transition.statespace.StateSpaceStore;
 import tools.refinery.store.tuple.Tuple;
 import tools.refinery.visualization.ModelVisualizerAdapter;
@@ -47,9 +47,9 @@ import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
 /**
- * Common base class for measurement classes. Extracts shared fields and behavior used by
- * the various measurement implementations (e.g. step, run, finish, transition system start,
- * activation collection).
+ * Common base class of the measurements of the domains: loads the input model, builds the model store with the
+ * rules of the scenario, fires and times the rules, and records their statistics. The domains provide the metamodel,
+ * the rules and the seeding of their relations.
  */
 public abstract class MeasurementBase implements MeasurementCase {
     protected boolean visualize = false;
@@ -60,9 +60,6 @@ public abstract class MeasurementBase implements MeasurementCase {
 	protected List<RelationalQuery> queries = new ArrayList<>();
 	protected Map<String, MeasuredTransitionRule> measuredTransitionRules = new HashMap<>();
 
-	protected int tupleSize;
-	protected Map<RelationalQuery, List<Long>> queryTimes = new HashMap<>();
-	protected Map<RelationalQuery, List<Integer>> queryMatches = new HashMap<>();
 	protected List<MeasuredTransitionRule.TransitionStats> transitionStats = new ArrayList<>();
 	protected long initStartTime;
 	protected long initTime;
@@ -77,7 +74,6 @@ public abstract class MeasurementBase implements MeasurementCase {
 	private Version modelSizeVersion;
 
     protected ModelStore store;
-	protected ModelQueryBuilder modelQueryBuilder;
     protected ModelQueryAdapter queryEngine;
     protected PropagationAdapter propagationAdapter;
     protected DesignSpaceExplorationAdapter dseAdapter;
@@ -176,11 +172,7 @@ public abstract class MeasurementBase implements MeasurementCase {
 		if (visualize) {
 			visualizationOutputPath = getVisualizationOutputPath();
 		}
-		var fileScenario = switch (scenario) {
-			case QUERY -> "repair";
-			case SIMULATE -> "batch";
-			default -> scenario.name().toLowerCase();
-		};
+		var fileScenario = scenario == MeasurementScenario.SIMULATE ? "batch" : scenario.name().toLowerCase();
 		fileNamePrefix = getModelFilePrefix() + "-" + fileScenario + "-" + abstraction.getFileInfix() + "-" + size +
 				"-";
 		System.out.println(fileNamePrefix);
@@ -234,9 +226,7 @@ public abstract class MeasurementBase implements MeasurementCase {
 		for (var rule : rules) {
 			transitionSystemBuilder.transition(rule.transition());
 		}
-		if (scenario != MeasurementScenario.QUERY) {
-			transitionSystemBuilder.accept(_ -> () -> false); // full state space exploration
-		}
+		transitionSystemBuilder.accept(_ -> () -> false); // full state space exploration
 		storeBuilder = storeBuilder.with(transitionSystemBuilder);
 		for (var rule : rules) {
 			var transition = rule.transition();
@@ -248,6 +238,10 @@ public abstract class MeasurementBase implements MeasurementCase {
 			}
 			symbolNamesToIgnoreForSize.add(transition.preconditionRelation().name());
 		}
+	}
+
+	protected static <V> Map<Tuple, V> inputMap(Map<String, Map<Tuple, V>> maps, AnyPartialSymbol symbol) {
+		return maps.computeIfAbsent(symbol.name(), _ -> new HashMap<>());
 	}
 
 	protected int nodeId(String inputId) {
@@ -310,9 +304,7 @@ public abstract class MeasurementBase implements MeasurementCase {
 					.saveDesignSpace()
 			);
 		}
-		this.modelQueryBuilder = storeBuilder.getAdapter(ModelQueryBuilder.class);
-		modelQueryBuilder.queries(queries
-		);
+		storeBuilder.getAdapter(ModelQueryBuilder.class).queries(queries);
 		this.store = storeBuilder.build();
 		this.model = store.getAdapter(ReasoningStoreAdapter.class).tryCreateInitialModel(modelSeed).model();
 		this.queryEngine = model.getAdapter(ModelQueryAdapter.class);
@@ -329,10 +321,6 @@ public abstract class MeasurementBase implements MeasurementCase {
 			this.stateCoderAdapter = model.getAdapter(StateCoderAdapter.class);
 		}
 
-		for (var query : queries) {
-			queryTimes.put(query, new ArrayList<>());
-			queryMatches.put(query, new ArrayList<>());
-		}
 		for (var transition : tsAdapter.getTransitions()) {
 			var name = transition.toString();
 			var rule = scenarioRules.get(name);
@@ -348,28 +336,24 @@ public abstract class MeasurementBase implements MeasurementCase {
 
 	public void transformAndRecheck(int steps) {
 		actualSteps = steps;
+		var transitions = List.copyOf(measuredTransitionRules.values());
 		for (int step = 0; step < steps; step++) {
 			System.out.println("Step " + (step + 1) + " of " + steps);
 			firingContext = MeasuredTransitionRule.FiringContext.step(step);
-			for (int i = 0; i < measuredTransitionRules.size(); i++) {
-				var transition = measuredTransitionRules.values().stream().toList().get(i);
-				var activationCursor = transition.transition().getAllActivationsAsResultSet().getAll();
-				List<Activation> activationList = new ArrayList<>();
-				var tupleIndex = 0;
+			for (var transition : transitions) {
+				var activationCursor = transition.getAllActivations().getAll();
+				var tuples = new ArrayList<Tuple>();
 				while (activationCursor.move()) {
 					var tuple = activationCursor.getKey();
 					if (transition.transitionType() == TransitionType.FIRE_ALL) {
 						tuple = Tuple.of(tuple.get(0));
 					}
-					var activation = new Activation(transition, tuple, i, tupleIndex);
-					activationList.add(activation);
-					tupleIndex++;
+					tuples.add(tuple);
 				}
-				if (activationList.isEmpty()) {
+				if (tuples.isEmpty()) {
 					continue;
 				}
-				var randomActivation = activationList.get((random.nextInt(activationList.size())));
-				fireAndRecord(randomActivation);
+				fireAndRecord(new Activation(transition, tuples.get(random.nextInt(tuples.size()))));
 			}
 		}
 	}
@@ -397,17 +381,8 @@ public abstract class MeasurementBase implements MeasurementCase {
 		currentVersion = null;
 		model = null;
 		store = null;
-		modelQueryBuilder = null;
 		storeBuilder = null;
 		modelSeed = null;
-    }
-
-    /**
-     * Start transition system exploration
-     */
-    public void runTransitionSystem() {
-        var manager = new TransitionSystemStoreManager(store);
-        manager.startExploration(this.currentVersion);
     }
 
 	protected record FiringResult(MeasuredTransitionRule.TransitionTimes times,
@@ -533,25 +508,6 @@ public abstract class MeasurementBase implements MeasurementCase {
 		return new FiringResult(times, outcome, excluded);
 	}
 
-    /**
-     * Collect all activations from the transition system adapter.
-     */
-    protected List<Activation> getActivations() {
-        List<Activation> activationList = new ArrayList<>();
-        var transformationIndex = 0;
-        for (var transition : measuredTransitionRules.values()) {
-            var activationCursor = transition.transition().getAllActivationsAsResultSet().getAll();
-            var tupleIndex = 0;
-            while (activationCursor.move()) {
-				var activation = new Activation(transition, activationCursor.getKey(), transformationIndex, tupleIndex);
-                activationList.add(activation);
-                tupleIndex++;
-            }
-            transformationIndex++;
-        }
-        return activationList;
-    }
-
 	/**
 	 * @param changed   the number of tuples whose value changed
 	 * @param sizeDelta the change of the model size: tuples that got a non-default value minus tuples that got
@@ -600,7 +556,7 @@ public abstract class MeasurementBase implements MeasurementCase {
 
 	public int getTupleSize() {
 		// get interpretations for each symbol and sum their sizes
-		tupleSize = 0;
+		var tupleSize = 0;
 		for (var symbol : model.getStore().getSymbols()) {
 			if (symbolNamesToIgnoreForSize.contains(symbol.name())) {
 				continue;
@@ -613,14 +569,6 @@ public abstract class MeasurementBase implements MeasurementCase {
 			}
 		}
 		return tupleSize;
-	}
-
-	public Map<RelationalQuery, List<Long>> getQueryTimes() {
-		return queryTimes;
-	}
-
-	public Map<RelationalQuery, List<Integer>> getQueryMatches() {
-		return queryMatches;
 	}
 
 	public long getInitTime() {

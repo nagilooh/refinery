@@ -10,8 +10,4 @@ public record MeasurementResult(String timestamp,
 								long initializationTime,
 								List<MeasuredTransitionRule.TransitionStats> transitionStats,
 								long heapUsedAfterGcBeforeRun) {
-	public MeasurementResult(String timestamp, RunConfiguration config, int actualSteps, long initializationTime,
-							 List<MeasuredTransitionRule.TransitionStats> transitionStats) {
-		this(timestamp, config, actualSteps, initializationTime, transitionStats, -1);
-	}
 }

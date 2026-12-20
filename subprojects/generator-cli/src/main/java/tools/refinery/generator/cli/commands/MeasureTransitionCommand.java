@@ -7,9 +7,7 @@ package tools.refinery.generator.cli.commands;
 
 import com.beust.jcommander.Parameter;
 import com.beust.jcommander.Parameters;
-import com.google.inject.Injector;
 import tools.refinery.generator.cli.RefineryCli;
-import tools.refinery.language.ProblemStandaloneSetup;
 import tools.refinery.measurement.*;
 import tools.refinery.store.reasoning.ReasoningMode;
 
@@ -44,8 +42,6 @@ public class MeasureTransitionCommand implements Command {
 	private MeasurementScenario scenario;
 	private Abstraction abstraction;
 	private ReasoningMode reasoningMode = ReasoningMode.FULL;
-
-	private Injector injector;
 
 	private final List<String> initializationHeader = new ArrayList<>(Arrays.asList(
 			"timestamp",
@@ -160,7 +156,6 @@ public class MeasureTransitionCommand implements Command {
 					"abstraction, but got " + abstraction.name().toLowerCase());
 		}
 		String timestamp = LocalDateTime.now().format(formatter);
-		injector = new ProblemStandaloneSetup().createInjectorAndDoEMFRegistration();
 
 		var config = new RunConfiguration(domain, scenario, abstraction, reasoningMode, size, steps, runs);
 		// Warm up on the measured configuration itself (by default also at the measured size), so that the JIT
@@ -177,21 +172,10 @@ public class MeasureTransitionCommand implements Command {
 
 		Files.createDirectories(Paths.get(outputFolder));
 
-		if (csvPathInitializationWarmup != null && !(new File(csvPathInitializationWarmup).exists() && new File(csvPathInitializationWarmup).length() > 0)) {
-			printHeaderToCsv(initializationHeader, csvPathInitializationWarmup);
-		}
-
-		if (csvPathInitialization != null && !(new File(csvPathInitialization).exists() && new File(csvPathInitialization).length() > 0)) {
-			printHeaderToCsv(initializationHeader, csvPathInitialization);
-		}
-
-		if (csvPathTransitionsWarmup != null && !(new File(csvPathTransitionsWarmup).exists() && new File(csvPathTransitionsWarmup).length() > 0)) {
-			printHeaderToCsv(transitionsHeader, csvPathTransitionsWarmup);
-		}
-
-		if (csvPathTransitions != null && !(new File(csvPathTransitions).exists() && new File(csvPathTransitions).length() > 0)) {
-			printHeaderToCsv(transitionsHeader, csvPathTransitions);
-		}
+		printHeaderToCsv(initializationHeader, csvPathInitializationWarmup);
+		printHeaderToCsv(initializationHeader, csvPathInitialization);
+		printHeaderToCsv(transitionsHeader, csvPathTransitionsWarmup);
+		printHeaderToCsv(transitionsHeader, csvPathTransitions);
 
 		// Results are written out immediately and never kept, so that each iteration's model can be collected
 		// before the next one is built.
@@ -202,14 +186,12 @@ public class MeasureTransitionCommand implements Command {
 			printInitializationToCsv(i, result, MeasurementType.WARMUP, csvPathInitializationWarmup);
 			printInitializationToConsole(i, result, MeasurementType.WARMUP);
 			printTransitionsToCsv(i, result, MeasurementType.WARMUP, csvPathTransitionsWarmup);
-			printTransitionsToConsole(i, result, MeasurementType.WARMUP);
 		}
 		for (int i = 0; i < config.runs(); i++) {
 			var result = runMeasurement(config, i);
 			printInitializationToCsv(i, result, MeasurementType.MEASUREMENT, csvPathInitialization);
 			printInitializationToConsole(i, result, MeasurementType.MEASUREMENT);
 			printTransitionsToCsv(i, result, MeasurementType.MEASUREMENT, csvPathTransitions);
-			printTransitionsToConsole(i, result, MeasurementType.MEASUREMENT);
 		}
 		return RefineryCli.EXIT_SUCCESS;
 	}
@@ -237,14 +219,10 @@ public class MeasureTransitionCommand implements Command {
 		var heapUsedBeforeRun = heapUsedAfterGc();
 		System.out.printf("Heap in use after GC before run: %d MiB%n", heapUsedBeforeRun / (1024 * 1024));
 		var timestamp = LocalDateTime.now().format(formatter);
-		MeasurementCase measurement;
-		switch (config.domain()) {
-			case STATECHART -> measurement =
-					injector.getInstance(StatechartMeasurement.class);
-			case TRAINBENCHMARK -> measurement =
-					injector.getInstance(TrainBenchmarkMeasurement.class);
-			default -> throw new IllegalArgumentException("Unknown domain: " + config.domain());
-		}
+		MeasurementCase measurement = switch (config.domain()) {
+			case STATECHART -> new StatechartMeasurement();
+			case TRAINBENCHMARK -> new TrainBenchmarkMeasurement();
+		};
 		// Load the model
 		measurement.init(config.size(), config.scenario(), config.abstraction(), config.reasoningMode(),
 				false);
@@ -291,10 +269,6 @@ public class MeasureTransitionCommand implements Command {
 	private void printInitializationToConsole(int iteration, MeasurementResult result,
 											  MeasurementType measurementType) {
 		System.out.println(initializationResultToString(iteration, result, measurementType));
-	}
-
-	private void printTransitionsToConsole(int iteration, MeasurementResult result, MeasurementType measurementType) {
-		System.out.println(transitionsResultToString(iteration, result, measurementType));
 	}
 
 	private String initializationResultToString(int iteration, MeasurementResult result,

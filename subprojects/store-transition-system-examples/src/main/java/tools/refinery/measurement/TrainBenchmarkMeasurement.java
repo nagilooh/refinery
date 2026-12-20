@@ -14,7 +14,6 @@ import tools.refinery.logic.term.intinterval.IntIntervalTerms;
 import tools.refinery.logic.term.truthvalue.TruthValue;
 import tools.refinery.store.dse.transition.Rule;
 import tools.refinery.store.dse.transition.RuleBuilder;
-import tools.refinery.store.query.ModelQueryAdapter;
 import tools.refinery.store.reasoning.ReasoningAdapter;
 import tools.refinery.store.reasoning.ReasoningBuilder;
 import tools.refinery.store.reasoning.actions.*;
@@ -50,47 +49,9 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 	int SIGNAL_STOP = firstFreeId++;
 	int SIGNAL_GO = firstFreeId++;
 
-	Map<Tuple, TruthValue> regionClassSet = new HashMap<>();
-	Map<Tuple, TruthValue> semaphoreClassSet = new HashMap<>();
-	Map<Tuple, TruthValue> routeClassSet = new HashMap<>();
-	Map<Tuple, TruthValue> switchPositionClassSet = new HashMap<>();
-	Map<Tuple, TruthValue> sensorClassSet = new HashMap<>();
-	Map<Tuple, TruthValue> segmentClassSet = new HashMap<>();
-	Map<Tuple, TruthValue> switchClassSet = new HashMap<>();
-	Map<Tuple, TruthValue> railwayContainerClassSet = new HashMap<>();
-	Map<Tuple, TruthValue> trackElementClassSet = new HashMap<>();
-	Map<Tuple, TruthValue> trainClassSet = new HashMap<>();
-
-	Map<Tuple, TruthValue> sensorsMap = new HashMap<>();
-	Map<Tuple, TruthValue> elementsMap = new HashMap<>();
-	Map<Tuple, TruthValue> followsMap = new HashMap<>();
-	Map<Tuple, TruthValue> requiresMap = new HashMap<>();
-	Map<Tuple, TruthValue> entryMap = new HashMap<>();
-	Map<Tuple, TruthValue> exitMap = new HashMap<>();
-	Map<Tuple, TruthValue> routeMap = new HashMap<>();
-	Map<Tuple, TruthValue> targetMap = new HashMap<>();
-	Map<Tuple, TruthValue> monitoredByMap = new HashMap<>();
-	Map<Tuple, TruthValue> connectsToMap = new HashMap<>();
-	Map<Tuple, TruthValue> semaphoresMap = new HashMap<>();
-	Map<Tuple, TruthValue> straightMap = new HashMap<>();
-	Map<Tuple, TruthValue> divergingMap = new HashMap<>();
-	Map<Tuple, TruthValue> monitorsMap = new HashMap<>();
-	Map<Tuple, TruthValue> positionsMap = new HashMap<>();
-	Map<Tuple, TruthValue> regionsMap = new HashMap<>();
-	Map<Tuple, TruthValue> routesMap = new HashMap<>();
-	Map<Tuple, TruthValue> locationMap = new HashMap<>();
-	Map<Tuple, IntInterval> lengthMap = new HashMap<>();
-
-	Map<Tuple, TruthValue> signalMap = new HashMap<>();
-	Map<Tuple, TruthValue> positionMap = new HashMap<>();
-	Map<Tuple, TruthValue> currentPositionMap = new HashMap<>();
-
-	Map<Tuple, TruthValue> activeMap = new HashMap<>();
-
 	Map<String, Tuple> positionEnumMap = new HashMap<>();
 	Map<String, Tuple> signalEnumMap = new HashMap<>();
 
-	Map<String, Map<String, Tuple>> enumMaps = new HashMap<>();
 	Map<String, Map<Tuple, TruthValue>> enumAttributeMaps = new HashMap<>();
 	Map<String, Map<Tuple, TruthValue>> booleanAttributeMaps = new HashMap<>();
 	Map<String, Map<Tuple, IntInterval>> intAttributeMaps = new HashMap<>();
@@ -187,6 +148,42 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 	PartialFunction<IntInterval, BigInteger> length = PartialSymbol.of(lengthAttributeName, 1, IntIntervalDomain.INSTANCE);
 
 	PartialRelation active = new PartialRelation(activeAttributeName, 1);
+
+	Map<Tuple, TruthValue> regionClassSet = inputMap(classMaps, regionClass);
+	Map<Tuple, TruthValue> semaphoreClassSet = inputMap(classMaps, semaphoreClass);
+	Map<Tuple, TruthValue> routeClassSet = inputMap(classMaps, routeClass);
+	Map<Tuple, TruthValue> switchPositionClassSet = inputMap(classMaps, switchPositionClass);
+	Map<Tuple, TruthValue> sensorClassSet = inputMap(classMaps, sensorClass);
+	Map<Tuple, TruthValue> segmentClassSet = inputMap(classMaps, segmentClass);
+	Map<Tuple, TruthValue> switchClassSet = inputMap(classMaps, switchClass);
+	Map<Tuple, TruthValue> railwayContainerClassSet = inputMap(classMaps, railwayContainerClass);
+	Map<Tuple, TruthValue> trackElementClassSet = inputMap(classMaps, trackElementClass);
+	Map<Tuple, TruthValue> trainClassSet = inputMap(classMaps, trainClass);
+
+	Map<Tuple, TruthValue> sensorsMap = inputMap(relationMaps, sensors);
+	Map<Tuple, TruthValue> elementsMap = inputMap(relationMaps, elements);
+	Map<Tuple, TruthValue> followsMap = inputMap(relationMaps, follows);
+	Map<Tuple, TruthValue> requiresMap = inputMap(relationMaps, requires);
+	Map<Tuple, TruthValue> entryMap = inputMap(relationMaps, entry);
+	Map<Tuple, TruthValue> exitMap = inputMap(relationMaps, exit);
+	Map<Tuple, TruthValue> routeMap = inputMap(relationMaps, route);
+	Map<Tuple, TruthValue> targetMap = inputMap(relationMaps, target);
+	Map<Tuple, TruthValue> monitoredByMap = inputMap(relationMaps, monitoredBy);
+	Map<Tuple, TruthValue> connectsToMap = inputMap(relationMaps, connectsTo);
+	Map<Tuple, TruthValue> semaphoresMap = inputMap(relationMaps, semaphores);
+	Map<Tuple, TruthValue> straightMap = inputMap(relationMaps, straight);
+	Map<Tuple, TruthValue> divergingMap = inputMap(relationMaps, diverging);
+	Map<Tuple, TruthValue> monitorsMap = inputMap(relationMaps, monitors);
+	Map<Tuple, TruthValue> positionsMap = inputMap(relationMaps, positions);
+	Map<Tuple, TruthValue> regionsMap = inputMap(relationMaps, regions);
+	Map<Tuple, TruthValue> routesMap = inputMap(relationMaps, routes);
+	Map<Tuple, TruthValue> locationMap = inputMap(relationMaps, location);
+
+	Map<Tuple, TruthValue> signalMap = inputMap(enumAttributeMaps, signal);
+	Map<Tuple, TruthValue> positionMap = inputMap(enumAttributeMaps, position);
+	Map<Tuple, TruthValue> currentPositionMap = inputMap(enumAttributeMaps, currentPosition);
+	Map<Tuple, TruthValue> activeMap = inputMap(booleanAttributeMaps, active);
+	Map<Tuple, IntInterval> lengthMap = inputMap(intAttributeMaps, length);
 
 
 	MetamodelBuilder metamodelBuilder = Metamodel.builder()
@@ -839,16 +836,6 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 		);
 		connectedSegments = queryBuilder.build();
 
-
-
-		QueryBuilder moveTrainToNextRoutePreconditionQueryBuilder = Query.builder("moveTrainToNextRoutePrecondition");
-		moveTrainToNextRoutePreconditionQueryBuilder.clause(
-				segmentClass.call(parameterSegment1),
-				segmentClass.call(parameterSegment2),
-				segmentClass.call(parameterSegment3)
-		);
-
-
 		moveTrainToNextRoutePreconditionPartialRelation = new PartialRelation("moveTrainToNextRoute_precondition", 8);
 
 		RuleBuilder moveTrainToNextRouteRuleBuilder = Rule.builder("moveTrainToNextRoute");
@@ -895,45 +882,6 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 		moveTrainToNextRoute = new TransitionRule(moveTrainToNextRoutePreconditionPartialRelation,
 				moveTrainToNextRouteRule);
 
-		classMaps.put(RegionClassName, regionClassSet);
-		classMaps.put(SemaphoreClassName, semaphoreClassSet);
-		classMaps.put(RouteClassName, routeClassSet);
-		classMaps.put(SwitchPositionClassName, switchPositionClassSet);
-		classMaps.put(SensorClassName, sensorClassSet);
-		classMaps.put(SegmentClassName, segmentClassSet);
-		classMaps.put(SwitchClassName, switchClassSet);
-		classMaps.put(RailwayContainerClassName, railwayContainerClassSet);
-		classMaps.put(TrackElementClassName, trackElementClassSet);
-		classMaps.put(TrainClassName, trainClassSet);
-		relationMaps.put(sensorsRelationName, sensorsMap);
-		relationMaps.put(elementsRelationName, elementsMap);
-		relationMaps.put(followsRelationName, followsMap);
-		relationMaps.put(requiresRelationName, requiresMap);
-		relationMaps.put(entryRelationName, entryMap);
-		relationMaps.put(exitRelationName, exitMap);
-		relationMaps.put(routeRelationName, routeMap);
-		relationMaps.put(targetRelationName, targetMap);
-		relationMaps.put(monitoredByRelationName, monitoredByMap);
-		relationMaps.put(connectsToRelationName, connectsToMap);
-		relationMaps.put(semaphoresRelationName, semaphoresMap);
-		relationMaps.put(straightRelationName, straightMap);
-		relationMaps.put(divergingRelationName, divergingMap);
-		relationMaps.put(monitorsRelationName, monitorsMap);
-		relationMaps.put(positionsRelationName, positionsMap);
-		relationMaps.put(regionsRelationName, regionsMap);
-		relationMaps.put(routesRelationName, routesMap);
-		relationMaps.put(locationRelationName, locationMap);
-
-		enumMaps.put(SignalEnumName, signalEnumMap);
-		enumMaps.put(PositionEnumName, positionEnumMap);
-		enumAttributeMaps.put(signalRelationName, signalMap);
-		enumAttributeMaps.put(positionRelationName, positionMap);
-		enumAttributeMaps.put(currentPositionRelationName, currentPositionMap);
-
-		intAttributeMaps.put(lengthAttributeName, lengthMap);
-
-		booleanAttributeMaps.put(activeAttributeName, activeMap);
-
 		storeBuilder = storeBuilder.with(new BasePredicateTranslator(active, List.of(routeClass), Set.of(), UNKNOWN,
 				new ConcretizationSettings(true, true)));
 		var reasoningBuilder = storeBuilder.getAdapter(ReasoningBuilder.class);
@@ -956,7 +904,6 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 	@Override
 	protected List<ScenarioRule> getScenarioRules(MeasurementScenario scenario) {
 		return switch (scenario) {
-			case QUERY -> List.of();
 			case SIMULATE -> List.of(
 					ScenarioRule.fireOne(activateRoute, routeClass),
 					ScenarioRule.fireOne(placeTrainOnRoute, routeClass, trackElementClass, semaphoreClass, signalEnum,
@@ -1041,62 +988,19 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 				regions, routes, route);
 		seedFromMaps(seedBuilder, relationMaps, FALSE, requires, entry, exit, target, monitoredBy, connectsTo,
 				straight, diverging, location);
-		for (var enumRelation : List.of(signalEnum, positionEnum)) {
-			var literals = enumMaps.get(enumRelation.name());
-			seedBuilder.seed(enumRelation, builder -> {
-				literals.values().forEach(literal -> builder.put(literal, TRUE));
-				builder.reducedValue(UNKNOWN);
-			});
-		}
+		seedEnum(seedBuilder, signalEnum, signalEnumMap);
+		seedEnum(seedBuilder, positionEnum, positionEnumMap);
 		seedFromMaps(seedBuilder, enumAttributeMaps, FALSE, signal, position, currentPosition);
 		seedFromMaps(seedBuilder, booleanAttributeMaps, UNKNOWN, active);
 		seed(seedBuilder, length, lengthMap, IntInterval.UNKNOWN);
 	}
 
-	public MeasurementResult runQueries(int steps) {
-		var queryAdapter = model.getAdapter(ModelQueryAdapter.class);
-		var resultSetPosLength = queryAdapter.getResultSet(posLengthLifted);
-		var resultSetSwitchMonitored = queryAdapter.getResultSet(switchMonitoredLifted);
-		var resultSetRouteSensor = queryAdapter.getResultSet(routeSensorLifted);
-		var resultSetSwitchSet = queryAdapter.getResultSet(switchSetLifted);
-		var resultSetSemaphoreNeighbor = queryAdapter.getResultSet(semaphoreNeighborLifted);
-		var resultSetConnectedSegments = queryAdapter.getResultSet(connectedSegmentsLifted);
-		System.out.println("Result set sizes:");
-		System.out.println("posLength: " + resultSetPosLength.size());
-		System.out.println("switchMonitored: " + resultSetSwitchMonitored.size());
-		System.out.println("routeSensor: " + resultSetRouteSensor.size());
-		System.out.println("switchSet: " + resultSetSwitchSet.size());
-		System.out.println("semaphoreNeighbor: " + resultSetSemaphoreNeighbor.size());
-		System.out.println("connectedSegments: " + resultSetConnectedSegments.size());
-		var transformationIndex = 0;
-		for (var transition : measuredTransitionRules.values()) {
-			for (int i = 0; i < steps; i++) {
-				List<Activation> activations = new ArrayList<>();
-				var activationCursor = transition.transition().getAllActivationsAsResultSet().getAll();
-				var tupleIndex = 0;
-				while (activationCursor.move()) {
-					var activation = new Activation(transition, activationCursor.getKey(), transformationIndex, tupleIndex);
-					activations.add(activation);
-					tupleIndex++;
-				}
-				if (activations.isEmpty()) {
-					System.out.println("Transition " + transition + " has no " +
-							"activations at step " + i);
-					break;
-				}
-				var randomActivation = activations.get((random.nextInt(activations.size())));
-				fireTransition(randomActivation);
-			}
-			transformationIndex++;
-		}
-		System.out.println("Result set sizes:");
-		System.out.println("posLength: " + resultSetPosLength.size());
-		System.out.println("switchMonitored: " + resultSetSwitchMonitored.size());
-		System.out.println("routeSensor: " + resultSetRouteSensor.size());
-		System.out.println("switchSet: " + resultSetSwitchSet.size());
-		System.out.println("semaphoreNeighbor: " + resultSetSemaphoreNeighbor.size());
-		System.out.println("connectedSegments: " + resultSetConnectedSegments.size());
-		return MeasurementResult.MAX_STEPS_REACHED;
+	private static void seedEnum(ModelSeed.Builder seedBuilder, PartialRelation enumRelation,
+								 Map<String, Tuple> literals) {
+		seedBuilder.seed(enumRelation, builder -> {
+			literals.values().forEach(literal -> builder.put(literal, TRUE));
+			builder.reducedValue(UNKNOWN);
+		});
 	}
 
 	@Override
@@ -1237,7 +1141,7 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 	}
 
 	private void fireSimulationStep(String ruleName, Tuple tuple) {
-		fireAndRecord(new Activation(measuredTransitionRules.get(ruleName), tuple, 0, 0));
+		fireAndRecord(new Activation(measuredTransitionRules.get(ruleName), tuple));
 	}
 
 	private int findNewTrain(Set<Integer> knownTrains, int segment) {
@@ -1428,20 +1332,4 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 		System.out.println("Simulated " + actualSteps + " steps: " + firings + ", extra moves: " + extraMoves +
 				", repairs of uncertain switches: " + uncertainRepairs);
 	}
-
-	public int countTuples() {
-		var reasoningAdapter = model.getAdapter(ReasoningAdapter.class);
-		var totalTuples = 0;
-		for (var symbol : List.of(active, connectsTo, currentPosition, elements, entry, exit, follows, length, monitoredBy,
-				position, regionClass, requires, routeClass, segmentClass, semaphoreClass, semaphores,
-				sensorClass, sensors, signal,switchClass, switchPositionClass, target)) {
-			var typedPartialSymbol = (PartialSymbol<?, ?>) symbol;
-			var resultSet = reasoningAdapter.getPartialInterpretation(Concreteness.PARTIAL, typedPartialSymbol);
-			while (resultSet.getAll().move()) {
-				totalTuples++;
-			}
-		}
-		return totalTuples;
-	}
 }
-
