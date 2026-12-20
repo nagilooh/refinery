@@ -40,21 +40,39 @@ public record MeasuredTransitionRule(Transition transition, TransitionType trans
 		}
 	}
 
+	public record FiringContext(String phase, int step, String tag) {
+		public static final String PHASE_SETUP = "setup";
+		public static final String PHASE_STEP = "step";
+		public static final FiringContext NONE = new FiringContext(PHASE_STEP, -1, "");
+
+		public static FiringContext setup(int index) {
+			return new FiringContext(PHASE_SETUP, index, "");
+		}
+
+		public static FiringContext step(int step) {
+			return new FiringContext(PHASE_STEP, step, "");
+		}
+
+		public FiringContext withTag(String tag) {
+			return new FiringContext(phase, step, tag);
+		}
+	}
+
 	public record TransitionStats(String transitionName, Tuple tuple,
 								  TransitionTimes transitionTimes, int modelSize,
 								  int activationCountBefore, int activationCountAfter, int changeSize,
-								  FiringOutcome outcome, boolean excluded) {
+								  FiringOutcome outcome, boolean excluded, FiringContext context) {
 		public TransitionStats(Activation activation, TransitionTimes transitionTimes, int modelSize,
 							   int activationCountBefore, int activationCountAfter, int changeSize,
-							   FiringOutcome outcome, boolean excluded) {
+							   FiringOutcome outcome, boolean excluded, FiringContext context) {
 			this(activation.transition().transition().toString(), activation.tuple(), transitionTimes, modelSize,
-					activationCountBefore, activationCountAfter, changeSize, outcome, excluded);
+					activationCountBefore, activationCountAfter, changeSize, outcome, excluded, context);
 		}
 
 		public TransitionStats(Activation activation, TransitionTimes transitionTimes, int modelSize,
 							   int activationCountBefore, int activationCountAfter, int changeSize) {
 			this(activation, transitionTimes, modelSize, activationCountBefore, activationCountAfter, changeSize,
-					FiringOutcome.UNCHECKED, false);
+					FiringOutcome.UNCHECKED, false, FiringContext.NONE);
 		}
 	}
 

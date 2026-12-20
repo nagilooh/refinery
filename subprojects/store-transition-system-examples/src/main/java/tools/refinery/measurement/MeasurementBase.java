@@ -3,6 +3,8 @@ package tools.refinery.measurement;
 import org.jspecify.annotations.NonNull;
 import tools.refinery.logic.dnf.RelationalQuery;
 import tools.refinery.store.dse.propagation.PropagationAdapter;
+import tools.refinery.store.dse.propagation.PropagationRejectedResult;
+import tools.refinery.store.dse.propagation.PropagationResult;
 import tools.refinery.store.dse.transition.DesignSpaceExplorationAdapter;
 import tools.refinery.store.map.Version;
 import tools.refinery.store.model.Model;
@@ -50,6 +52,13 @@ public abstract class MeasurementBase implements MeasurementCase {
 	protected long initTime;
 
 	protected Set<String> symbolNamesToIgnoreForSize = new HashSet<>();
+
+	protected MeasuredTransitionRule.FiringContext firingContext = MeasuredTransitionRule.FiringContext.NONE;
+
+	protected int actualSteps = -1;
+
+	private int trackedModelSize = -1;
+	private Version modelSizeVersion;
 
     protected ModelStore store;
 	protected ModelQueryBuilder modelQueryBuilder;
@@ -142,8 +151,10 @@ public abstract class MeasurementBase implements MeasurementCase {
 	}
 
 	public void transformAndRecheck(int steps) {
+		actualSteps = steps;
 		for (int step = 0; step < steps; step++) {
 			System.out.println("Step " + (step + 1) + " of " + steps);
+			firingContext = MeasuredTransitionRule.FiringContext.step(step);
 			for (int i = 0; i < measuredTransitionRules.size(); i++) {
 				var transition = measuredTransitionRules.values().stream().toList().get(i);
 				var activationCursor = transition.transition().getAllActivationsAsResultSet().getAll();
@@ -209,15 +220,37 @@ public abstract class MeasurementBase implements MeasurementCase {
 
 	protected MeasuredTransitionRule.TransitionStats fireAndRecord(Activation activation) {
 		var prevVersion = currentVersion;
-		var modelSize = getTupleSize();
+		var modelSize = getModelSize();
 		var activationCountBefore = getActivationCount();
 		var result = fireTransition(activation);
 		var activationCountAfter = getActivationCount();
-		var changeSize = getDiffSize(prevVersion, currentVersion);
+		var diff = countDiff(prevVersion, currentVersion);
+		trackedModelSize += diff.sizeDelta();
+		modelSizeVersion = currentVersion;
 		var stats = new MeasuredTransitionRule.TransitionStats(activation, result.times(), modelSize,
-				activationCountBefore, activationCountAfter, changeSize, result.outcome(), result.excluded());
+				activationCountBefore, activationCountAfter, diff.changed(), result.outcome(), result.excluded(),
+				firingContext);
 		transitionStats.add(stats);
 		return stats;
+	}
+
+
+	public int getModelSize() {
+		if (trackedModelSize < 0) {
+			trackedModelSize = getTupleSize();
+		} else if (!Objects.equals(modelSizeVersion, currentVersion)) {
+			trackedModelSize += countDiff(modelSizeVersion, currentVersion).sizeDelta();
+		}
+		modelSizeVersion = currentVersion;
+		return trackedModelSize;
+	}
+
+	public int getActualSteps() {
+		return actualSteps;
+	}
+
+	private static String rejectionMessage(PropagationResult result) {
+		return result instanceof PropagationRejectedResult rejected ? rejected.formatMessage() : null;
 	}
 
 	protected FiringResult fireTransition(Activation activation) {
@@ -231,6 +264,7 @@ public abstract class MeasurementBase implements MeasurementCase {
 		long transitionTime = notMeasured;
 		long propagationTime = notMeasured;
 		var outcome = MeasuredTransitionRule.FiringOutcome.OK;
+		String rejection = null;
 
 		var startTime = System.nanoTime();
 		var merged = rule.mergePreconditions(tuples);
@@ -239,7 +273,9 @@ public abstract class MeasurementBase implements MeasurementCase {
 			outcome = MeasuredTransitionRule.FiringOutcome.MERGE_FAILED;
 		} else {
 			startTime = System.nanoTime();
-			var mergeRejected = propagationAdapter.propagate().isRejected();
+			var mergePropagation = propagationAdapter.propagate();
+			var mergeRejected = mergePropagation.isRejected();
+			rejection = rejectionMessage(mergePropagation);
 			mergePropagationTime = System.nanoTime() - startTime;
 			if (mergeRejected) {
 				outcome = MeasuredTransitionRule.FiringOutcome.MERGE_REJECTED;
@@ -255,7 +291,9 @@ public abstract class MeasurementBase implements MeasurementCase {
 					outcome = MeasuredTransitionRule.FiringOutcome.ACTION_FAILED;
 				} else {
 					startTime = System.nanoTime();
-					var rejected = propagationAdapter.propagate().isRejected();
+					var propagation = propagationAdapter.propagate();
+					var rejected = propagation.isRejected();
+					rejection = rejectionMessage(propagation);
 					propagationTime = System.nanoTime() - startTime;
 					if (rejected) {
 						outcome = MeasuredTransitionRule.FiringOutcome.ACTION_REJECTED;
@@ -267,7 +305,7 @@ public abstract class MeasurementBase implements MeasurementCase {
 		if (outcome != MeasuredTransitionRule.FiringOutcome.OK) {
 			model.restore(lastVersion);
 			queryEngine.flushChanges();
-			var message = "Firing " + activation + " failed: " + outcome;
+			var message = "Firing " + activation + " failed: " + outcome + (rejection == null ? "" : " (" + rejection + ")");
 			if (scenario == MeasurementScenario.SIMULATE) {
 				throw new IllegalStateException(message);
 			}
@@ -318,48 +356,46 @@ public abstract class MeasurementBase implements MeasurementCase {
         return activationList;
     }
 
-	public void check() {
-		for (var query : queryTimes.keySet()) {
-			var matches = getMatches(query).size();
-			queryMatches.get(query).add(matches);
+	/**
+	 * @param changed   the number of tuples whose value changed
+	 * @param sizeDelta the change of the model size: tuples that got a non-default value minus tuples that got
+	 *                  back their default value
+	 */
+	protected record DiffCount(int changed, int sizeDelta) {
+	}
+
+	protected DiffCount countDiff(Version v1, Version v2) {
+		if (Objects.equals(v1, v2)) {
+			return new DiffCount(0, 0);
 		}
-	}
-
-	protected ResultSet<Boolean> getMatches(RelationalQuery query) {
-		var queryStartTime = System.nanoTime();
-		var resultSet = queryEngine.getResultSet(query);
-		var queryEndTime = System.nanoTime();
-		queryTimes.get(query).add(queryEndTime - queryStartTime);
-		return resultSet;
-	}
-
-	public int getDiffSize(Version v1, Version v2) {
 		var diffCursor = model.getStore().getDiffCursor(v1, v2, true);
-		var diffSize = 0;
+		var changed = 0;
+		var sizeDelta = 0;
 		for (var symbol : model.getStore().getSymbols()) {
 			if (symbolNamesToIgnoreForSize.contains(symbol.name())) {
 				continue;
 			}
 			var typedSymbol = (Symbol<?>) symbol;
-			var resultSet = diffCursor.getCursor(typedSymbol);
-			while (resultSet.move()) {
-				diffSize++;
+			var defaultValue = typedSymbol.defaultValue();
+			var cursor = diffCursor.getCursor(typedSymbol);
+			while (cursor.move()) {
+				changed++;
+				var wasStored = !Objects.equals(cursor.getFromValue(), defaultValue);
+				var isStored = !Objects.equals(cursor.getToValue(), defaultValue);
+				if (isStored && !wasStored) {
+					sizeDelta++;
+				} else if (wasStored && !isStored) {
+					sizeDelta--;
+				}
 			}
 		}
-		return diffSize;
+		return new DiffCount(changed, sizeDelta);
 	}
 
 	public int getActivationCount() {
 		return tsAdapter.getTransitions().stream()
 				.mapToInt(t -> t.getAllActivationsAsResultSet().size())
 				.sum();
-	}
-
-	public void printActivationCounts() {
-		for (var transition : tsAdapter.getTransitions()) {
-			var activationCount = transition.getAllActivationsAsResultSet().size();
-			System.out.println("Transition: " + transition + ", Activation count: " + activationCount);
-		}
 	}
 
     /**

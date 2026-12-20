@@ -53,6 +53,7 @@ public class MeasureTransitionCommand implements Command {
 			"abstraction",
 			"size",
 			"steps",
+			"actualSteps",
 			"iteration",
 			"initializationTime",
 			"heapUsedAfterGcBeforeRun"
@@ -66,6 +67,7 @@ public class MeasureTransitionCommand implements Command {
 			"abstraction",
 			"size",
 			"steps",
+			"actualSteps",
 			"iteration",
 			"transitionName",
 			"modelSize",
@@ -79,7 +81,10 @@ public class MeasureTransitionCommand implements Command {
 			"mergePropagationTime",
 			"mergeFlushTime",
 			"outcome",
-			"excluded"
+			"excluded",
+			"phase",
+			"step",
+			"tag"
 	));
 
 
@@ -236,6 +241,7 @@ public class MeasureTransitionCommand implements Command {
 		return new MeasurementResult(
 				timestamp,
 				config,
+				measurement.getActualSteps(),
 				loadingTime,
 				measurement.getTransitionStats(),
 				heapUsedBeforeRun);
@@ -286,6 +292,7 @@ public class MeasureTransitionCommand implements Command {
 						config.abstraction().name(),
 						String.valueOf(config.size()),
 						String.valueOf(config.steps()),
+						String.valueOf(result.actualSteps()),
 						String.valueOf(iteration),
 						String.valueOf(result.initializationTime()),
 						String.valueOf(result.heapUsedAfterGcBeforeRun())
@@ -304,6 +311,7 @@ public class MeasureTransitionCommand implements Command {
 						config.abstraction().name(),
 						String.valueOf(config.size()),
 						String.valueOf(config.steps()),
+						String.valueOf(result.actualSteps()),
 						String.valueOf(iteration),
 						stats.transitionName(),
 						String.valueOf(stats.modelSize()),
@@ -317,7 +325,10 @@ public class MeasureTransitionCommand implements Command {
 						String.valueOf(stats.transitionTimes().mergePropagationTime()),
 						String.valueOf(stats.transitionTimes().mergeFlushTime()),
 						stats.outcome().name(),
-						String.valueOf(stats.excluded())
+						String.valueOf(stats.excluded()),
+						stats.context().phase(),
+						String.valueOf(stats.context().step()),
+						stats.context().tag()
 				)).toList());
 	}
 }

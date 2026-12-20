@@ -17,9 +17,6 @@ import tools.refinery.store.dse.transition.DesignSpaceExplorationAdapter;
 import tools.refinery.store.dse.transition.Rule;
 import tools.refinery.store.dse.transition.RuleBuilder;
 import tools.refinery.store.dse.transition.objectives.Criterion;
-import tools.refinery.store.dse.transition.statespace.ActivationStore;
-import tools.refinery.store.dse.transition.statespace.internal.ActivationStoreWorker;
-import tools.refinery.store.map.Version;
 import tools.refinery.store.query.ModelQueryAdapter;
 import tools.refinery.store.query.interpreter.QueryInterpreterAdapter;
 import tools.refinery.store.reasoning.ReasoningAdapter;
@@ -193,7 +190,6 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 
 
 	PartialRelation signalInvalidMultiplicity = new PartialRelation("signal::invalidMultiplicity", 1);
-	PartialRelation requiresInvalidMultiplicity = new PartialRelation("requires::invalidMultiplicity", 1);
 	PartialRelation entryInvalidMultiplicity = new PartialRelation("entry::invalidMultiplicity", 1);
 	PartialRelation exitInvalidMultiplicity = new PartialRelation("exit::invalidMultiplicity", 1);
 	PartialRelation targetInvalidMultiplicity = new PartialRelation("target::invalidMultiplicity", 1);
@@ -260,7 +256,6 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 			.reference(requires, referenceBuilder -> referenceBuilder
 					.source(routeClass)
 					.target(sensorClass)
-					.multiplicity(CardinalityIntervals.atLeast(2), requiresInvalidMultiplicity)
 					.defaultValue(FALSE))
 			.reference(entry, referenceBuilder -> referenceBuilder
 					.source(routeClass)
@@ -1260,6 +1255,13 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 			}
 		});
 
+		if (scenario == MeasurementScenario.SIMULATE) {
+			// The batch input has every route active. The simulation starts with no active route and activates
+			// the routes it places trains on. Signals stay as loaded (GO).
+			activeMap.clear();
+			routeClassSet.forEach((tuple, value) -> activeMap.put(tuple, FALSE));
+		}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 		var nodeCount = classMaps.values().stream().flatMap(map -> map.keySet().stream())
@@ -1515,193 +1517,326 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 		}
 	}
 
+	/**
+	 * Generator for the choices that exist only in abstract models (which placement, move or tuple to take when an
+	 * uncertain value gives more than one), so that they don't shift the sequence of {@link #random}. Concrete and
+	 * abstract runs at the same size therefore play the same scenario.
+	 */
+	private final Random abstractRandom = new Random(2);
+
+	private static final int MAX_MOVES_PER_STEP = 10;
+
+	/**
+	 * The route structure of the loaded model, read from the model seed. None of it is made uncertain by the
+	 * abstraction, except {@code connectsTo}, which keeps its uncertain candidates here.
+	 */
+	private record RouteTopology(List<Integer> routes, Map<Integer, Integer> next, Map<Integer, Integer> entrySemaphore,
+								 Map<Integer, Integer> exitSemaphore, Map<Integer, Integer> exitSegment,
+								 Map<Integer, List<Integer>> switchPositions, Map<Integer, Integer> switchOf,
+								 Map<Integer, Integer> requiredPosition, Map<Integer, List<Integer>> successors,
+								 Map<Integer, List<Integer>> predecessors) {
+	}
+
+	private RouteTopology readRouteTopology() {
+		var routes = routeClassSet.entrySet().stream()
+				.filter(entry -> entry.getValue().must())
+				.map(entry -> entry.getKey().get(0))
+				.sorted()
+				.toList();
+		var entrySemaphore = certainFunction(entryMap);
+		var exitSemaphore = certainFunction(exitMap);
+		var segmentOfSemaphore = new HashMap<Integer, Integer>();
+		semaphoresMap.forEach((tuple, value) -> {
+			if (value.must()) {
+				segmentOfSemaphore.put(tuple.get(1), tuple.get(0));
+			}
+		});
+		var routeOfEntrySemaphore = new HashMap<Integer, Integer>();
+		entrySemaphore.forEach((route, semaphore) -> routeOfEntrySemaphore.put(semaphore, route));
+		var next = new HashMap<Integer, Integer>();
+		var exitSegment = new HashMap<Integer, Integer>();
+		for (var route : routes) {
+			var semaphore = exitSemaphore.get(route);
+			var nextRoute = routeOfEntrySemaphore.get(semaphore);
+			var segment = segmentOfSemaphore.get(semaphore);
+			if (nextRoute == null || segment == null) {
+				throw new IllegalStateException("Route " + route + " has no next route or exit segment");
+			}
+			next.put(route, nextRoute);
+			exitSegment.put(route, segment);
+		}
+		var switchPositions = new HashMap<Integer, List<Integer>>();
+		followsMap.forEach((tuple, value) -> {
+			if (value.must()) {
+				switchPositions.computeIfAbsent(tuple.get(0), _ -> new ArrayList<>()).add(tuple.get(1));
+			}
+		});
+		switchPositions.values().forEach(Collections::sort);
+		var switchOf = certainFunction(targetMap);
+		var requiredPosition = new HashMap<Integer, Integer>();
+		positionMap.forEach((tuple, value) -> {
+			if (value.must()) {
+				requiredPosition.put(tuple.get(0), tuple.get(1));
+			}
+		});
+		var successors = new HashMap<Integer, List<Integer>>();
+		var predecessors = new HashMap<Integer, List<Integer>>();
+		connectsToMap.forEach((tuple, value) -> {
+			if (value.may()) {
+				successors.computeIfAbsent(tuple.get(0), _ -> new ArrayList<>()).add(tuple.get(1));
+				predecessors.computeIfAbsent(tuple.get(1), _ -> new ArrayList<>()).add(tuple.get(0));
+			}
+		});
+		successors.values().forEach(Collections::sort);
+		predecessors.values().forEach(Collections::sort);
+		return new RouteTopology(routes, next, entrySemaphore, exitSemaphore, exitSegment, switchPositions, switchOf,
+				requiredPosition, successors, predecessors);
+	}
+
+	private static Map<Integer, Integer> certainFunction(Map<Tuple, TruthValue> relation) {
+		var function = new HashMap<Integer, Integer>();
+		relation.forEach((tuple, value) -> {
+			if (value.must() && function.put(tuple.get(0), tuple.get(1)) != null) {
+				throw new IllegalStateException("More than one certain value for " + tuple.get(0));
+			}
+		});
+		return function;
+	}
+
+	private static final class SimulatedTrain {
+		final int route;
+		final int id;
+		int location;
+		boolean crossed;
+
+		SimulatedTrain(int route, int id, int location) {
+			this.route = route;
+			this.id = id;
+			this.location = location;
+		}
+	}
+
+	private boolean hasActivation(String ruleName, Tuple tuple) {
+		return Boolean.TRUE.equals(measuredTransitionRules.get(ruleName).getAllActivations().get(tuple));
+	}
+
+	private List<Tuple> currentActivations(String ruleName, List<Tuple> candidates) {
+		var activations = new ArrayList<Tuple>();
+		for (var candidate : candidates) {
+			if (hasActivation(ruleName, candidate)) {
+				activations.add(candidate);
+			}
+		}
+		return activations;
+	}
+
+	private Tuple pickActivation(String ruleName, List<Tuple> activations, String what) {
+		if (activations.isEmpty()) {
+			throw new IllegalStateException("No " + ruleName + " activation for " + what);
+		}
+		if (activations.size() == 1) {
+			return activations.getFirst();
+		}
+		return activations.get(abstractRandom.nextInt(activations.size()));
+	}
+
+	private void fireSimulationStep(String ruleName, Tuple tuple) {
+		fireAndRecord(new Activation(measuredTransitionRules.get(ruleName), tuple, 0, 0));
+	}
+
+	private int findNewTrain(Set<Integer> knownTrains, int segment) {
+		var cursor = model.getAdapter(ReasoningAdapter.class)
+				.getPartialInterpretation(Concreteness.PARTIAL, location)
+				.getAll();
+		while (cursor.move()) {
+			var tuple = cursor.getKey();
+			if (tuple.get(1) == segment && cursor.getValue().must() && !knownTrains.contains(tuple.get(0))) {
+				return tuple.get(0);
+			}
+		}
+		throw new IllegalStateException("The train placed on segment " + segment + " was not found");
+	}
+
+	/**
+	 * The SIMULATE scenario: trains on random routes, and in every step one ready train
+	 * crosses into the next route.
+	 * <ul>
+	 *     <li>Setup: for each of {@code min(steps, routes - 1)} randomly drawn routes, {@code activateRoute} and
+	 *     {@code placeTrainOnRoute} (2 elements before the exit).</li>
+	 *     <li>Step: a random train whose next route is free runs up to the signal ({@code moveTrainOnRoute} until
+	 *     it can't move), a random switch of the next route is thrown ({@code changeSwitch}), the next route is set
+	 *     ({@code activateNextRoute}), the interlocking repairs every switch of it that may be out of place
+	 *     ({@code repairSwitchSet}), and the train enters the next route ({@code moveTrainToNextRoute}).</li>
+	 * </ul>
+	 * Every firing goes through {@link #fireAndRecord}, so a failed firing or an excluded state aborts the run. A
+	 * missing expected activation aborts it too.
+	 */
 	private void simulate(int steps) {
-		var activateRouteTransition = measuredTransitionRules.get("activateRoute");
-		var repairSwitchSetTransition = measuredTransitionRules.get("repairSwitchSet");
-		var placeTrainOnRouteTransition = measuredTransitionRules.get("placeTrainOnRoute");
-		var changeSwitchTransition = measuredTransitionRules.get("changeSwitch");
-		var moveTrainOnRouteTransition = measuredTransitionRules.get("moveTrainOnRoute");
-		var activateNextRouteTransition = measuredTransitionRules.get("activateNextRoute");
-		var moveTrainToNextRouteTransition = measuredTransitionRules.get("moveTrainToNextRoute");
-
-//		// TODO: Should we count the setup as steps? Or each firing of repairSwitchSetTransition as a step?
-//		// activate some routes (How many?)
-//		int routesToActivate = 2;
-//		var activations = activateRouteTransition.getAllActivationsAsList();
-//		// Select routesToActivate random activations, make sure they are not the same activation
-//		for (int i = 0; i < routesToActivate && !activations.isEmpty(); i++) {
-//			var randomActivation = activations.get(random.nextInt(activations.size()));
-//			System.out.println("Firing rule activateRoute, randomActivation: " + randomActivation);
-//			activateRouteTransition.fire(randomActivation);
-//			activations.remove(randomActivation);
-//			propagationAdapter.propagate();
-//			queryEngine.flushChanges();
-//		}
-//
-//		// Fire all activations of repairSwitchSetTransition
-//		for (Tuple activation : repairSwitchSetTransition.getAllActivationsAsList()) {
-//			System.out.println("Firing rule repairSwitchSet, activation: " + activation);
-//			repairSwitchSetTransition.fire(activation);
-//		}
-//		propagationAdapter.propagate();
-//		queryEngine.flushChanges();
-//
-		// Place a train on some active routes
-		var placeTrainOnRouteActivations = placeTrainOnRouteTransition.getAllActivationsAsList();
-		var numActivations = placeTrainOnRouteActivations.size();
-		var firedActivations = new HashSet<Integer>();
-		for (int i = 0; i < numActivations / 3; i++) {
-			var prevVersion = currentVersion;
-			var nextActivationId = random.nextInt(numActivations);
-			if (firedActivations.contains(nextActivationId)) {
-				i--; // Skip this iteration
-				continue;
-			}
-			var nextActivation = placeTrainOnRouteActivations.get(nextActivationId);
-//			System.out.println("Firing rule placeTrainOnRoute, activation: " + nextActivation);
-
-
-			var modelSize = getTupleSize();
-			var activationCountBefore = getActivationCount();
-
-			var transitionStartTime = System.nanoTime();
-			placeTrainOnRouteTransition.fire(nextActivation);
-			var transitionEndTime = System.nanoTime();
-			var transitionDuration = transitionEndTime - transitionStartTime;
-			firedActivations.add(nextActivationId);
-//			System.out.println("Fired rule placeTrainOnRoute, activation: " + nextActivation + ", duration: " + transitionDuration + " ns");
-
-			var propagationStartTime = System.nanoTime();
-			propagationAdapter.propagate();
-			var propagationEndTime = System.nanoTime();
-			var propagationDuration = propagationEndTime - propagationStartTime;
-			this.currentVersion = model.commit();
-//			System.out.println("Propagated changes after firing rule placeTrainOnRoute, activation: " + nextActivation + ", duration: " + propagationDuration + " ns");
-
-			var flushStartTime = System.nanoTime();
-			queryEngine.flushChanges();
-			var flushEndTime = System.nanoTime();
-			var flushDuration = flushEndTime - flushStartTime;
-
-			var activationCountAfter = getActivationCount();
-			var changeSize = getDiffSize(prevVersion, currentVersion);
-			transitionStats.add(new MeasuredTransitionRule.TransitionStats(
-					new Activation(placeTrainOnRouteTransition, nextActivation, 0, 0),
-					new MeasuredTransitionRule.TransitionTimes(transitionDuration, propagationDuration, flushDuration),
-					modelSize, activationCountBefore, activationCountAfter, changeSize)
-			);
-//			System.out.println("Flushed changes after firing rule placeTrainOnRoute, activation: " + nextActivation + ", duration: " + flushDuration + " ns");
+		var topology = readRouteTopology();
+		var capacity = topology.routes().size() - 1;
+		actualSteps = Math.min(steps, capacity);
+		if (actualSteps < steps) {
+			System.out.println("Warning: " + steps + " steps requested, but the model has room for " + capacity +
+					"; simulating " + actualSteps + " steps");
 		}
+		var positions = List.of(POSITION_FAILURE, POSITION_STRAIGHT, POSITION_DIVERGING);
+		var firings = new TreeMap<String, Integer>();
+		int extraMoves = 0;
+		int uncertainRepairs = 0;
 
+		// Setup
+		var drawnRoutes = new ArrayList<>(topology.routes());
+		Collections.shuffle(drawnRoutes, random);
+		drawnRoutes.subList(actualSteps, drawnRoutes.size()).clear();
+		var trains = new ArrayList<SimulatedTrain>();
+		var trainIds = new HashSet<Integer>();
+		var occupiedRoutes = new HashSet<Integer>();
+		for (int index = 0; index < drawnRoutes.size(); index++) {
+			int route = drawnRoutes.get(index);
+			firingContext = MeasuredTransitionRule.FiringContext.setup(index);
+			var activateRoute = Tuple.of(route);
+			pickActivation("activateRoute", currentActivations("activateRoute", List.of(activateRoute)),
+					"route " + route);
+			fireSimulationStep("activateRoute", activateRoute);
 
-		Version prevVersion = null;
-		if (visualize) {
-			stateSpaceStore.addState(currentVersion, stateCoderAdapter.calculateModelCode(), false, false);
-			prevVersion = currentVersion;
-		}
-		// Simulation loop
-		int i = 0;
-		while (i < steps) {
-			List<MeasuredTransitionRule> transitions = List.of(
-					changeSwitchTransition,
-					moveTrainOnRouteTransition,
-					activateNextRouteTransition,
-					moveTrainToNextRouteTransition
-			);
-			// Randomly select a transition to fire
-			var transitionToFire = transitions.get(random.nextInt(transitions.size()));
-			var activationsToFire = transitionToFire.getAllActivationsAsList();
-//			System.out.println("Firing rule " + transitionToFire.transition());
-			if (activationsToFire.isEmpty()) {
-				continue;
-			}
-
-			prevVersion = currentVersion;
-			var modelSize = getTupleSize();
-			var activationCountBefore = getActivationCount();
-
-//			System.out.println("Step " + i + " of " + steps);
-			var randomActivation = activationsToFire.get(random.nextInt(activationsToFire.size()));
-//			System.out.println("Firing rule " + transitionToFire.transition() + ", activation: " + randomActivation);
-			var transitionStartTime = System.nanoTime();
-			transitionToFire.fire(randomActivation);
-			var transitionEndTime = System.nanoTime();
-			var transitionDuration = transitionEndTime - transitionStartTime;
-//			System.out.println("Fired rule " + transitionToFire.transition() + ", activation: " + randomActivation + ", duration: " + transitionDuration + " ns");
-
-			var propagationStartTime = System.nanoTime();
-			propagationAdapter.propagate();
-			var propagationEndTime = System.nanoTime();
-			var propagationDuration = propagationEndTime - propagationStartTime;
-			this.currentVersion = model.commit();
-//			System.out.println("Propagated changes after firing rule " + transitionToFire.transition() + ", activation: " + randomActivation + ", duration: " + propagationDuration + " ns");
-
-			var flushStartTime = System.nanoTime();
-			queryEngine.flushChanges();
-			var flushEndTime = System.nanoTime();
-			var flushDuration = flushEndTime - flushStartTime;
-//			System.out.println("Flushed changes after firing rule " + transitionToFire.transition() + ", activation: " + randomActivation + ", duration: " + flushDuration + " ns");
-
-			var activationCountAfter = getActivationCount();
-			var changeSize = getDiffSize(prevVersion, currentVersion);
-			transitionStats.add(new MeasuredTransitionRule.TransitionStats(
-					new Activation(transitionToFire, randomActivation, 0, 0),
-					new MeasuredTransitionRule.TransitionTimes(transitionDuration, propagationDuration, flushDuration),
-					modelSize, activationCountBefore, activationCountAfter, changeSize)
-			);
-
-
-			if (visualize) {
-				stateSpaceStore.addState(currentVersion, stateCoderAdapter.calculateModelCode(), false, false);
-//				stateSpaceStore.addTransition(prevVersion, this.currentVersion, new ActivationStore.VisitResult(
-//						true, true, 0, 0));
-			}
-
-			// Fire all activations of repairSwitchSetTransition
-			// TODO: Where should we fire this? After every transition? Or only after certain transitions?
-			//  For now, let's fire it after every transition.
-			//  Should we count this as a step? Or each firing of repairSwitchSetTransition as a step?
-			for (Tuple activation : repairSwitchSetTransition.getAllActivationsAsList()) {
-				prevVersion = currentVersion;
-				modelSize = getTupleSize();
-				activationCountBefore = getActivationCount();
-//				System.out.println("Firing rule repairSwitchSet, activation: " + activation);
-				transitionStartTime = System.nanoTime();
-				repairSwitchSetTransition.fire(activation);
-				transitionEndTime = System.nanoTime();
-				transitionDuration = transitionEndTime - transitionStartTime;
-//				System.out.println("Fired rule repairSwitchSet, activation: " + activation + ", duration: " + transitionDuration + " ns");
-
-				propagationStartTime = System.nanoTime();
-				propagationAdapter.propagate();
-				propagationEndTime = System.nanoTime();
-				propagationDuration = propagationEndTime - propagationStartTime;
-				this.currentVersion = model.commit();
-//				System.out.println("Propagated changes after firing rule repairSwitchSet, activation: " + activation + ", duration: " + propagationDuration + " ns");
-
-				flushStartTime = System.nanoTime();
-				queryEngine.flushChanges();
-				flushEndTime = System.nanoTime();
-				flushDuration = flushEndTime - flushStartTime;
-//				System.out.println("Flushed changes after firing rule repairSwitchSet, activation: " + activation + ", duration: " + flushDuration + " ns");
-
-				activationCountAfter = getActivationCount();
-				changeSize = getDiffSize(prevVersion, currentVersion);
-				transitionStats.add(new MeasuredTransitionRule.TransitionStats(
-						new Activation(repairSwitchSetTransition, activation, 0, 0),
-						new MeasuredTransitionRule.TransitionTimes(transitionDuration, propagationDuration, flushDuration),
-						modelSize, activationCountBefore, activationCountAfter, changeSize)
-				);
-
-				if (visualize) {
-					stateSpaceStore.addState(currentVersion, stateCoderAdapter.calculateModelCode(), false, false);
-					stateSpaceStore.addTransition(prevVersion, this.currentVersion, new ActivationStoreWorker.ActivationResult(
-							true, true, 0, Tuple.of()));
+			var entrySemaphore = topology.entrySemaphore().get(route);
+			var placements = new ArrayList<Tuple>();
+			for (int beforeExit : topology.predecessors().getOrDefault(topology.exitSegment().get(route), List.of())) {
+				for (int segment : topology.predecessors().getOrDefault(beforeExit, List.of())) {
+					var placement = Tuple.of(route, segment, entrySemaphore, SIGNAL_GO, SIGNAL_STOP);
+					if (!placements.contains(placement)) {
+						placements.add(placement);
+					}
 				}
 			}
-			i++;
+			var placement = pickActivation("placeTrainOnRoute", currentActivations("placeTrainOnRoute",
+					placements), "route " + route);
+			fireSimulationStep("placeTrainOnRoute", placement);
+			int segment = placement.get(1);
+			var train = new SimulatedTrain(route, findNewTrain(trainIds, segment), segment);
+			trains.add(train);
+			trainIds.add(train.id);
+			occupiedRoutes.add(route);
+		}
+		firings.put("activateRoute", actualSteps);
+		firings.put("placeTrainOnRoute", actualSteps);
+
+		// Steps
+		for (int step = 0; step < actualSteps; step++) {
+			var stepContext = MeasuredTransitionRule.FiringContext.step(step);
+			firingContext = stepContext;
+			var readyTrains = new ArrayList<SimulatedTrain>();
+			for (var train : trains) {
+				if (!train.crossed && !occupiedRoutes.contains(topology.next().get(train.route))) {
+					readyTrains.add(train);
+				}
+			}
+			if (readyTrains.isEmpty()) {
+				throw new IllegalStateException("No ready train in step " + step);
+			}
+			var train = readyTrains.get(random.nextInt(readyTrains.size()));
+			int route = train.route;
+			int nextRoute = topology.next().get(route);
+
+			// 1. Run up to the signal.
+			int moves = 0;
+			var path = new ArrayList<>(List.of(train.location));
+			while (true) {
+				var moveCandidates = new ArrayList<Tuple>();
+				for (int to : topology.successors().getOrDefault(train.location, List.of())) {
+					moveCandidates.add(Tuple.of(train.id, train.location, to));
+				}
+				var moveActivations = currentActivations("moveTrainOnRoute", moveCandidates);
+				if (moveActivations.isEmpty()) {
+					break;
+				}
+				// Each uncertain shortcut on the way to the exit can add one move. The bound
+				// only guards against a train that runs on past its exit.
+				if (moves >= MAX_MOVES_PER_STEP) {
+					throw new IllegalStateException("Train " + train.id + " keeps moving on route " + route + ": path " +
+							path + ", next moves " + moveActivations + ", exit segment " +
+							topology.exitSegment().get(route));
+				}
+				var move = pickActivation("moveTrainOnRoute", moveActivations, "train " + train.id);
+				fireSimulationStep("moveTrainOnRoute", move);
+				train.location = move.get(2);
+				path.add(train.location);
+				moves++;
+			}
+			if (moves == 0) {
+				throw new IllegalStateException("No moveTrainOnRoute activation for train " + train.id);
+			}
+			extraMoves += moves - 1;
+			firings.merge("moveTrainOnRoute", moves, Integer::sum);
+
+			// 2. Throw a random switch of the next route to a random other position.
+			var nextSwitchPositions = topology.switchPositions().getOrDefault(nextRoute, List.of());
+			if (nextSwitchPositions.isEmpty()) {
+				throw new IllegalStateException("Route " + nextRoute + " has no switch");
+			}
+			int thrownSwitchPosition = nextSwitchPositions.get(random.nextInt(nextSwitchPositions.size()));
+			int thrownSwitch = topology.switchOf().get(thrownSwitchPosition);
+			int required = topology.requiredPosition().get(thrownSwitchPosition);
+			var otherPositions = positions.stream().filter(position -> position != required).toList();
+			int thrownTo = otherPositions.get(random.nextInt(otherPositions.size()));
+			var changeCandidates = positions.stream()
+					.filter(position -> position != thrownTo)
+					.map(position -> (Tuple) Tuple.of(thrownSwitch, position, thrownTo))
+					.toList();
+			fireSimulationStep("changeSwitch", pickActivation("changeSwitch",
+					currentActivations("changeSwitch", changeCandidates), "switch " + thrownSwitch));
+			firings.merge("changeSwitch", 1, Integer::sum);
+
+			// 3. Set the next route.
+			var activateNextRoute = Tuple.of(nextRoute);
+			pickActivation("activateNextRoute", currentActivations("activateNextRoute", List.of(activateNextRoute)),
+					"route " + nextRoute);
+			fireSimulationStep("activateNextRoute", activateNextRoute);
+			firings.merge("activateNextRoute", 1, Integer::sum);
+
+			// 4. Repair every switch of the next route that may be out of place.
+			var thrownRepaired = false;
+			for (int switchPosition : nextSwitchPositions) {
+				int sw = topology.switchOf().get(switchPosition);
+				int requiredPosition = topology.requiredPosition().get(switchPosition);
+				for (int current : positions) {
+					if (current == requiredPosition) {
+						continue;
+					}
+					var repair = Tuple.of(sw, switchPosition, current, requiredPosition);
+					if (hasActivation("repairSwitchSet", repair)) {
+						firingContext = stepContext.withTag(sw == thrownSwitch ? "thrown" : "uncertain");
+						fireSimulationStep("repairSwitchSet", repair);
+						firingContext = stepContext;
+						firings.merge("repairSwitchSet", 1, Integer::sum);
+						if (sw == thrownSwitch) {
+							thrownRepaired = true;
+						} else {
+							uncertainRepairs++;
+						}
+					}
+				}
+			}
+			if (!thrownRepaired) {
+				throw new IllegalStateException("The thrown switch " + thrownSwitch + " was not repaired");
+			}
+
+			// 5. Enter the next route.
+			var crossing = Tuple.of(train.id, train.location, topology.exitSegment().get(route), route,
+					topology.entrySemaphore().get(route), topology.exitSemaphore().get(route), SIGNAL_GO,
+					SIGNAL_STOP);
+			pickActivation("moveTrainToNextRoute", currentActivations("moveTrainToNextRoute", List.of(crossing)),
+					"train " + train.id);
+			fireSimulationStep("moveTrainToNextRoute", crossing);
+			firings.merge("moveTrainToNextRoute", 1, Integer::sum);
+			train.location = crossing.get(2);
+			train.crossed = true;
+			occupiedRoutes.remove(route);
+			occupiedRoutes.add(nextRoute);
 		}
 
+		System.out.println("Simulated " + actualSteps + " steps: " + firings + ", extra moves: " + extraMoves +
+				", repairs of uncertain switches: " + uncertainRepairs);
 	}
 
 	public int countTuples() {

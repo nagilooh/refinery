@@ -9,8 +9,9 @@ import java.util.Map;
 public interface MeasurementCase {
 	void init(int size, MeasurementScenario scenario, Abstraction abstraction, boolean visualize) throws IOException;
 	void finish();
-	void check();
 	void transformAndRecheck(int steps);
+
+	int getActualSteps();
 
 	int getTupleSize();
 
