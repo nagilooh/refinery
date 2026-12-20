@@ -191,14 +191,14 @@ public class StatechartMeasurement extends MeasurementBase {
 
 	ModelSeed.Builder modelSeedBuilder;
 
-	public void init(int size, MeasurementScenario scenario, Abstraction abstraction, boolean visualize) {
+	public void init(int size, MeasurementScenario scenario, Abstraction abstraction, boolean concreteReasoning,
+					 boolean transitionsOnly, boolean visualize) {
 		this.visualize = visualize;
 		this.scenario = scenario;
 		this.abstraction = abstraction;
 		this.size = size;
-		if (abstraction == Abstraction.CONCRETE) {
-			setConcreteReasoning(true);
-		}
+		setConcreteReasoning(concreteReasoning);
+		setTransitionsOnly(transitionsOnly);
 
 		if (visualize) {
 			visualizationOutputPath = "output_visualization/statechart_abstraction_test" + size;

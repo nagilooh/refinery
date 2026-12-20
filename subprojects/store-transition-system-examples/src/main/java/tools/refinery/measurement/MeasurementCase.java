@@ -7,7 +7,8 @@ import java.util.List;
 import java.util.Map;
 
 public interface MeasurementCase {
-	void init(int size, MeasurementScenario scenario, Abstraction abstraction, boolean visualize) throws IOException;
+	void init(int size, MeasurementScenario scenario, Abstraction abstraction, boolean concreteReasoning,
+			  boolean transitionsOnly, boolean visualize) throws IOException;
 	void finish();
 	void transformAndRecheck(int steps);
 

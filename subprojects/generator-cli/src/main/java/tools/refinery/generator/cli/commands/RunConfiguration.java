@@ -8,6 +8,8 @@ public record RunConfiguration(
 		MeasurementDomain domain,
 		MeasurementScenario scenario,
 		Abstraction abstraction,
+		boolean concreteReasoning,
+		boolean transitionsOnly,
 		int size,
 		int steps,
 		int runs) {

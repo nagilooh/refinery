@@ -76,7 +76,7 @@ public abstract class MeasurementBase implements MeasurementCase {
 	protected ModelStoreBuilder storeBuilder = ModelStore.builder();
 	protected String visualizationOutputPath = "output";
 	protected boolean concreteReasoning = false;
-	protected boolean transitionsOnly = true;
+	protected boolean transitionsOnly = false;
 
 	public void setConcreteReasoning(boolean concreteReasoning) {
 		this.concreteReasoning = concreteReasoning;
