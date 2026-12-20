@@ -20,7 +20,11 @@ public interface ModelStore {
 
 	Model createModelForState(Version state);
 
-	ModelDiffCursor getDiffCursor(Version from, Version to);
+	default ModelDiffCursor getDiffCursor(Version from, Version to) {
+		return getDiffCursor(from, to, false);
+	}
+
+	ModelDiffCursor getDiffCursor(Version from, Version to, boolean consolidate);
 
 	<T extends ModelStoreAdapter> Optional<T> tryGetAdapter(Class<? extends T> adapterType);
 
