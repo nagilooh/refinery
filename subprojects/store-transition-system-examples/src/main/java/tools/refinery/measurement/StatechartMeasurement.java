@@ -1,33 +1,19 @@
 package tools.refinery.measurement;
 
-import tools.refinery.store.reasoning.ReasoningMode;
 
 import tools.refinery.logic.term.Variable;
 import tools.refinery.logic.term.cardinalityinterval.CardinalityIntervals;
 import tools.refinery.logic.term.truthvalue.TruthValue;
-import tools.refinery.store.dse.modification.ModificationAdapter;
-import tools.refinery.store.dse.propagation.PropagationAdapter;
-import tools.refinery.store.dse.transition.DesignSpaceExplorationAdapter;
 import tools.refinery.store.dse.transition.Rule;
-import tools.refinery.store.query.interpreter.QueryInterpreterAdapter;
-import tools.refinery.store.reasoning.ReasoningAdapter;
 import tools.refinery.store.reasoning.actions.CleanupActionLiteral;
 import tools.refinery.store.reasoning.actions.CreateNewActionLiteral;
 import tools.refinery.store.reasoning.actions.PartialActionLiterals;
-import tools.refinery.store.reasoning.interpretation.PartialNeighborhoodCalculator;
-import tools.refinery.store.reasoning.literal.Concreteness;
 import tools.refinery.store.reasoning.representation.PartialRelation;
 import tools.refinery.store.reasoning.seed.ModelSeed;
 import tools.refinery.store.reasoning.translator.ConcretizationSettings;
-import tools.refinery.store.reasoning.translator.containment.ContainmentHierarchyTranslator;
 import tools.refinery.store.reasoning.translator.metamodel.Metamodel;
 import tools.refinery.store.reasoning.translator.metamodel.MetamodelBuilder;
-import tools.refinery.store.reasoning.translator.metamodel.MetamodelTranslator;
-import tools.refinery.store.reasoning.translator.multiobject.MultiObjectTranslator;
 import tools.refinery.store.reasoning.translator.predicate.BasePredicateTranslator;
-import tools.refinery.store.reasoning.translator.predicate.PredicateTranslator;
-import tools.refinery.store.statecoding.StateCoderAdapter;
-import tools.refinery.store.transition.system.TransitionSystemAdapter;
 import tools.refinery.store.transition.system.statespace.TransitionRule;
 import tools.refinery.store.tuple.Tuple;
 
@@ -39,7 +25,6 @@ import static tools.refinery.logic.term.truthvalue.TruthValue.*;
 
 public class StatechartMeasurement extends MeasurementBase {
 
-	String fileNamePrefix = "statechart-";
 
 	Map<Tuple, TruthValue> stateClassSet = new HashMap<>();
 	Map<Tuple, TruthValue> transitionClassSet = new HashMap<>();
@@ -53,9 +38,6 @@ public class StatechartMeasurement extends MeasurementBase {
 	Map<Tuple, TruthValue> activeSet = new HashMap<>();
 
 
-	Map<String, Map<Tuple, TruthValue>> classMaps = new HashMap<>();
-	Map<String, Map<Tuple, TruthValue>> relationMaps = new HashMap<>();
-	Map<String, Map<Tuple, TruthValue>> attributeMaps = new HashMap<>();
 
 
 	static final String StateClassName = "State";
@@ -191,287 +173,73 @@ public class StatechartMeasurement extends MeasurementBase {
 
 
 
-	ModelSeed.Builder modelSeedBuilder;
+	@Override
+	protected String getModelFilePrefix() {
+		return "statechart";
+	}
 
-	public void init(int size, MeasurementScenario scenario, Abstraction abstraction, ReasoningMode reasoningMode,
-					 boolean visualize) {
-		this.visualize = visualize;
-		this.scenario = scenario;
-		this.abstraction = abstraction;
-		this.size = size;
-		setReasoningMode(reasoningMode);
+	@Override
+	protected String getDefaultInputFolder() {
+		return "input/models/statechart";
+	}
 
-		if (visualize) {
-			visualizationOutputPath = "output_visualization/statechart_abstraction_test" + size;
-		}
+	@Override
+	protected String getVisualizationOutputPath() {
+		return "output_visualization/statechart_abstraction_test" + size;
+	}
 
-		var filenameScenario = scenario.toString().toLowerCase();
-		filenameScenario = switch (filenameScenario) {
-			case "query" -> "repair";
-			case "simulate" -> "batch";
-			default -> filenameScenario;
-		};
-		var filenameAbstraction = "-" + abstraction.getFileInfix();
-		fileNamePrefix = fileNamePrefix + filenameScenario + filenameAbstraction + "-" + size + "-";
-		System.out.println(fileNamePrefix);
+	@Override
+	protected Metamodel getMetamodel() {
+		return metamodel;
+	}
 
+	@Override
+	protected void configureDomain() {
 		classMaps.put(StateClassName, stateClassSet);
 		classMaps.put(TransitionClassName, transitionClassSet);
 		relationMaps.put(outgoingTransitionRelationName, outgoingTransitionSet);
 		relationMaps.put(incomingTransitionRelationName, incomingTransitionSet);
 		relationMaps.put(sourceRelationName, sourceSet);
 		relationMaps.put(targetRelationName, targetSet);
-		attributeMaps.put(activeAttributeName, activeSet);
 
-		storeBuilder = storeBuilder
-				.with(QueryInterpreterAdapter.builder())
-				.with(PropagationAdapter.builder())
-				.with(StateCoderAdapter.builder()
-						.stateCodeCalculatorFactory(PartialNeighborhoodCalculator.factory(Concreteness.PARTIAL, 7))
-				)
-				.with(ModificationAdapter.builder())
-				.with(DesignSpaceExplorationAdapter.builder())
-				.with(createReasoningBuilder())
-				.with(new MultiObjectTranslator())
-				.with(new MetamodelTranslator(metamodel))
-				.with(new BasePredicateTranslator(active, List.of(stateClass), Set.of(), UNKNOWN,
-						new ConcretizationSettings(true, true)));
-
-		switch (scenario) {
-		case QUERY -> {
-			// no additional transitions or translators needed
-			storeBuilder = storeBuilder
-					.with(TransitionSystemAdapter.builder());
-		}
-		case SIMULATE -> {
-			storeBuilder = storeBuilder
-					.with(TransitionSystemAdapter.builder()
-							.transition(stateTransition)
-							.accept(_ -> () -> false) // full state space exploration
-					)
-					.with(new PredicateTranslator(
-							stateTransitionPreconditionPartialRelation,
-							stateTransition.rule().getPrecondition(),
-							List.of(transitionClass, stateClass, stateClass), Set.of(), true, UNKNOWN));
-			fireOneTransitionRules.add(stateTransition.rule().getName());
-			symbolNamesToIgnoreForSize.add(stateTransitionPreconditionPartialRelation.name());
-		}
-		case INJECT -> {
-			storeBuilder = storeBuilder
-					.with(TransitionSystemAdapter.builder()
-							.transition(injectLoop)
-							.transition(injectNoOutgoing))
-					.with(new PredicateTranslator(
-							injectLoopPreconditionPartialRelation,
-							injectLoop.rule().getPrecondition(),
-							List.of(stateClass), Set.of(), true, UNKNOWN))
-					.with(new PredicateTranslator(
-							injectNoOutgoingPreconditionPartialRelation,
-							injectNoOutgoing.rule().getPrecondition(),
-							List.of(stateClass, transitionClass), Set.of(), true, UNKNOWN))
-			;
-			fireOneTransitionRules.add(injectLoop.rule().getName());
-			fireAllTransitionRules.add(injectNoOutgoing.rule().getName());
-			symbolNamesToIgnoreForSize.add(injectLoopPreconditionPartialRelation.name());
-			symbolNamesToIgnoreForSize.add(injectNoOutgoingPreconditionPartialRelation.name());
-		}
-		case REPAIR -> {
-			storeBuilder = storeBuilder
-					.with(TransitionSystemAdapter.builder()
-							.transition(repairLoop)
-							.transition(repairNoOutgoing)
-					)
-					.with(new PredicateTranslator(
-							repairLoopPreconditionPartialRelation,
-							repairLoop.rule().getPrecondition(),
-							List.of(stateClass, transitionClass), Set.of(), true, UNKNOWN))
-					.with(new PredicateTranslator(
-							repairNoOutgoingPreconditionPartialRelation,
-							repairNoOutgoing.rule().getPrecondition(),
-							List.of(stateClass), Set.of(), true, UNKNOWN))
-			;
-			fireOneTransitionRules.add(repairLoop.rule().getName());
-			fireOneTransitionRules.add(repairNoOutgoing.rule().getName());
-			symbolNamesToIgnoreForSize.add(repairLoopPreconditionPartialRelation.name());
-			symbolNamesToIgnoreForSize.add(repairNoOutgoingPreconditionPartialRelation.name());
-		}
-		default -> throw new IllegalArgumentException("Invalid scenario for this measurement: " + scenario);
-		}
-//
-		String pathToCsvFolder = getInputFolder("input/models/statechart");
-
-		for (var csvFile :
-				Objects.requireNonNull(new File(pathToCsvFolder).listFiles((dir, name) -> name.startsWith(fileNamePrefix) &&
-						name.endsWith(".csv") && classMaps.keySet().stream().anyMatch(name::contains)))) {
-			String relationName = csvFile.getName().replace(fileNamePrefix, "").replace(".csv", "");
-//			System.out.println("Loading class: " + relationName);
-			var inputMap = classMaps.get(relationName);
-			System.out.println("Loading class: " + relationName + " from file: " + csvFile.getName());
-			try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(csvFile))) {
-				String line;
-				while ((line = br.readLine()) != null) {
-					String[] values = line.split(",");
-					inputMap.put(Tuple.of(Integer.parseInt(values[0])), TruthValue.valueOf(values[1].toUpperCase()));
-				}
-			} catch (java.io.IOException e) {
-				e.printStackTrace();
-			}
-		}
-
-		for (var csvFile :
-				Objects.requireNonNull(new File(pathToCsvFolder).listFiles((dir, name) -> name.startsWith(fileNamePrefix) &&
-						name.endsWith(".csv") && relationMaps.keySet().stream().anyMatch(name::contains)))) {
-			String relationName = csvFile.getName().replace(fileNamePrefix, "").replace(".csv", "");
-			var inputMap = relationMaps.get(relationName);
-			System.out.println("Loading relation: " + relationName + " from file: " + csvFile.getName());
-			try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(csvFile))) {
-				String line;
-				while ((line = br.readLine()) != null) {
-					String[] values = line.split(",");
-					inputMap.put(Tuple.of(Integer.parseInt(values[0]), Integer.parseInt(values[1])),
-							TruthValue.valueOf(values[2].toUpperCase()));
-				}
-			} catch (java.io.IOException e) {
-				e.printStackTrace();
-			}
-		}
-
-		var csvFile = new File(pathToCsvFolder, fileNamePrefix + existsName + ".csv");
-		var inputMap = existsSet;
-		System.out.println("Loading relation: exists from file: " + csvFile.getName());
-		try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(csvFile))) {
-			String line;
-			while ((line = br.readLine()) != null) {
-				String[] values = line.split(",");
-				inputMap.put(Tuple.of(Integer.parseInt(values[0])), TruthValue.valueOf(values[1].toUpperCase()));
-			}
-		} catch (java.io.IOException e) {
-			e.printStackTrace();
-		}
-
-
-		activeSet.put(Tuple.of(0), TRUE); // set the initial state as active
-
-		var nodeCount = classMaps.values().stream().flatMap(map -> map.keySet().stream())
-				.mapToInt(t -> t.get(0)).max().orElse(0) + 1;
-		System.out.println(nodeCount + " nodes in the model seed");
-
-		initStartTime = System.nanoTime();
-		modelSeedBuilder = ModelSeed.builder(nodeCount)
-				.seed(MultiObjectTranslator.COUNT_SYMBOL, builder -> {
-					for (var valueEntry : existsSet.entrySet()) {
-						switch (valueEntry.getValue()) {
-						case TRUE -> builder.put(valueEntry.getKey(), CardinalityIntervals.ONE);
-						case FALSE -> builder.put(valueEntry.getKey(), CardinalityIntervals.NONE);
-						case UNKNOWN -> builder.put(valueEntry.getKey(), CardinalityIntervals.LONE);
-						case ERROR -> builder.put(valueEntry.getKey(), CardinalityIntervals.ERROR);
-						}
-					}
-					builder.reducedValue(CardinalityIntervals.ONE);
-				})
-				.seed(ContainmentHierarchyTranslator.CONTAINED_SYMBOL, builder ->
-						builder.reducedValue(UNKNOWN))
-				.seed(ContainmentHierarchyTranslator.CONTAINER_SYMBOL, builder ->
-						builder.reducedValue(UNKNOWN))
-				.seed(ContainmentHierarchyTranslator.CONTAINS_SYMBOL, builder ->
-						builder.reducedValue(UNKNOWN))
-		;
-
-
-		for (var entry : classMaps.entrySet()) {
-			String relationName = entry.getKey();
-			Map<Tuple, TruthValue> valueMap = entry.getValue();
-			var partialRelation = switch (relationName) {
-				case StateClassName -> stateClass;
-				case TransitionClassName -> transitionClass;
-				default -> throw new IllegalArgumentException("Unknown relation name: " + relationName);
-			};
-			modelSeedBuilder.seed(partialRelation, builder -> {
-				for (var valueEntry : valueMap.entrySet()) {
-					builder.put(valueEntry.getKey(), valueEntry.getValue());
-				}
-				builder.reducedValue(UNKNOWN);
-			});
-		}
-
-
-		for (var mapEntry : relationMaps.entrySet()) {
-			String relationName = mapEntry.getKey();
-			Map<Tuple, TruthValue> valueMap = mapEntry.getValue();
-			var partialRelation = switch (relationName) {
-				case sourceRelationName -> source;
-				case targetRelationName -> target;
-				default -> null;
-			};
-			if (partialRelation == null) {
-				continue;
-			}
-			modelSeedBuilder.seed(partialRelation, builder -> {
-				for (var valueEntry : valueMap.entrySet()) {
-					builder.put(valueEntry.getKey(), valueEntry.getValue());
-				}
-				builder.reducedValue(UNKNOWN);
-			});
-		}
-
-
-		for (var mapEntry : relationMaps.entrySet()) {
-			String relationName = mapEntry.getKey();
-			Map<Tuple, TruthValue> valueMap = mapEntry.getValue();
-			var partialRelation = switch (relationName) {
-				case outgoingTransitionRelationName -> outgoingTransition;
-				case incomingTransitionRelationName -> incomingTransition;
-				default -> null;
-			};
-			if (partialRelation == null) {
-				continue;
-			}
-			modelSeedBuilder.seed(partialRelation, builder -> {
-				for (var valueEntry : valueMap.entrySet()) {
-					builder.put(valueEntry.getKey(), valueEntry.getValue());
-				}
-				builder.reducedValue(FALSE);
-			});
-		}
-
-
-		for (var entry : attributeMaps.entrySet()) {
-			String relationName = entry.getKey();
-			Map<Tuple, TruthValue> valueMap = entry.getValue();
-			var partialRelation = switch (relationName) {
-				case activeAttributeName -> active;
-				default -> throw new IllegalArgumentException("Unknown relation name: " + relationName);
-			};
-			modelSeedBuilder.seed(partialRelation, builder -> {
-				for (var valueEntry : valueMap.entrySet()) {
-					builder.put(valueEntry.getKey(), valueEntry.getValue());
-				}
-				builder.reducedValue(FALSE);
-			});
-		}
-
-
-		switch (scenario) {
-		case SIMULATE -> {
-			modelSeedBuilder.seed(stateTransitionPreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-		}
-		case INJECT -> {
-			modelSeedBuilder.seed(injectLoopPreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-			modelSeedBuilder.seed(injectNoOutgoingPreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-		}
-		case REPAIR -> {
-			modelSeedBuilder.seed(repairLoopPreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-			modelSeedBuilder.seed(repairNoOutgoingPreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-		}
-		}
-
-		this.modelSeed = this.modelSeedBuilder.build();
-		super.init();
+		storeBuilder = storeBuilder.with(new BasePredicateTranslator(active, List.of(stateClass), Set.of(), UNKNOWN,
+				new ConcretizationSettings(true, true)));
 	}
 
 	@Override
-	protected boolean renderTransitionsToAlreadyVisitedStates() {
-		return true;
+	protected List<ScenarioRule> getScenarioRules(MeasurementScenario scenario) {
+		return switch (scenario) {
+			case QUERY -> List.of();
+			case SIMULATE -> List.of(
+					ScenarioRule.fireOne(stateTransition, transitionClass, stateClass, stateClass));
+			case INJECT -> List.of(
+					ScenarioRule.fireOne(injectLoop, stateClass),
+					ScenarioRule.fireAll(injectNoOutgoing, stateClass, transitionClass));
+			case REPAIR -> List.of(
+					ScenarioRule.fireOne(repairLoop, stateClass, transitionClass),
+					ScenarioRule.fireOne(repairNoOutgoing, stateClass));
+		};
+	}
+
+	@Override
+	protected void loadInput(String folder) {
+		super.loadInput(folder);
+		var existsFile = new File(folder, fileNamePrefix + existsName + ".csv");
+		System.out.println("Loading relation: exists from file: " + existsFile.getName());
+		readCsv(existsFile, row -> existsSet.put(Tuple.of(nodeId(row[0])), truthValue(row[1])));
+		activeSet.put(Tuple.of(0), TRUE); // set the initial state as active
+	}
+
+	@Override
+	protected Map<Tuple, TruthValue> getExistsSeed() {
+		return existsSet;
+	}
+
+	@Override
+	protected void seedModel(ModelSeed.Builder seedBuilder) {
+		seedFromMaps(seedBuilder, classMaps, UNKNOWN, stateClass, transitionClass);
+		seedFromMaps(seedBuilder, relationMaps, UNKNOWN, source, target);
+		seedFromMaps(seedBuilder, relationMaps, FALSE, outgoingTransition, incomingTransition);
+		seed(seedBuilder, active, activeSet, FALSE);
 	}
 }
-

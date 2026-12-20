@@ -1,6 +1,5 @@
 package tools.refinery.measurement;
 
-import tools.refinery.store.reasoning.ReasoningMode;
 
 import tools.refinery.logic.dnf.Query;
 import tools.refinery.logic.dnf.QueryBuilder;
@@ -13,18 +12,12 @@ import tools.refinery.logic.term.intinterval.IntInterval;
 import tools.refinery.logic.term.intinterval.IntIntervalDomain;
 import tools.refinery.logic.term.intinterval.IntIntervalTerms;
 import tools.refinery.logic.term.truthvalue.TruthValue;
-import tools.refinery.store.dse.modification.ModificationAdapter;
-import tools.refinery.store.dse.propagation.PropagationAdapter;
-import tools.refinery.store.dse.transition.DesignSpaceExplorationAdapter;
 import tools.refinery.store.dse.transition.Rule;
 import tools.refinery.store.dse.transition.RuleBuilder;
-import tools.refinery.store.dse.transition.objectives.Criterion;
 import tools.refinery.store.query.ModelQueryAdapter;
-import tools.refinery.store.query.interpreter.QueryInterpreterAdapter;
 import tools.refinery.store.reasoning.ReasoningAdapter;
 import tools.refinery.store.reasoning.ReasoningBuilder;
 import tools.refinery.store.reasoning.actions.*;
-import tools.refinery.store.reasoning.interpretation.PartialNeighborhoodCalculator;
 import tools.refinery.store.reasoning.literal.Concreteness;
 import tools.refinery.store.reasoning.literal.Modality;
 import tools.refinery.store.reasoning.representation.PartialFunction;
@@ -33,31 +26,21 @@ import tools.refinery.store.reasoning.representation.PartialSymbol;
 import tools.refinery.store.reasoning.seed.ModelSeed;
 import tools.refinery.store.reasoning.translator.ConcretizationSettings;
 import tools.refinery.store.reasoning.translator.attribute.AttributeInfo;
-import tools.refinery.store.reasoning.translator.containment.ContainmentHierarchyTranslator;
 import tools.refinery.store.reasoning.translator.metamodel.Metamodel;
 import tools.refinery.store.reasoning.translator.metamodel.MetamodelBuilder;
-import tools.refinery.store.reasoning.translator.metamodel.MetamodelTranslator;
-import tools.refinery.store.reasoning.translator.multiobject.MultiObjectTranslator;
 import tools.refinery.store.reasoning.translator.predicate.BasePredicateTranslator;
-import tools.refinery.store.reasoning.translator.predicate.PredicateTranslator;
-import tools.refinery.store.statecoding.StateCoderAdapter;
-import tools.refinery.store.transition.system.TransitionSystemAdapter;
 import tools.refinery.store.transition.system.statespace.TransitionRule;
 import tools.refinery.store.tuple.Tuple;
 
-import java.io.File;
 import java.math.BigInteger;
 import java.util.*;
 import java.util.function.Predicate;
-import java.util.stream.IntStream;
 
 import static tools.refinery.logic.literal.Literals.not;
 import static tools.refinery.logic.term.truthvalue.TruthValue.*;
 import static tools.refinery.store.reasoning.literal.PartialLiterals.*;
 
 public class TrainBenchmarkMeasurement extends MeasurementBase {
-
-	String fileNamePrefix = "railway-";
 
 	int firstFreeId = 0;
 	int POSITION_FAILURE = firstFreeId++;
@@ -107,8 +90,6 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 	Map<String, Tuple> positionEnumMap = new HashMap<>();
 	Map<String, Tuple> signalEnumMap = new HashMap<>();
 
-	Map<String, Map<Tuple, TruthValue>> classMaps = new HashMap<>();
-	Map<String, Map<Tuple, TruthValue>> relationMaps = new HashMap<>();
 	Map<String, Map<String, Tuple>> enumMaps = new HashMap<>();
 	Map<String, Map<Tuple, TruthValue>> enumAttributeMaps = new HashMap<>();
 	Map<String, Map<Tuple, TruthValue>> booleanAttributeMaps = new HashMap<>();
@@ -731,32 +712,33 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 	PartialRelation moveTrainToNextRoutePreconditionPartialRelation;
 	TransitionRule moveTrainToNextRoute;
 
-	ModelSeed.Builder modelSeedBuilder;
+	@Override
+	protected String getModelFilePrefix() {
+		return "railway";
+	}
 
-	Criterion acceptanceCriterion = _ -> () -> false;
+	@Override
+	protected String getDefaultInputFolder() {
+		return "input/models/trainbenchmark";
+	}
 
-	public void init(int size, MeasurementScenario scenario, Abstraction abstraction, ReasoningMode reasoningMode,
-					 boolean visualize) {
-		this.visualize = visualize;
-		this.scenario = scenario;
-		this.abstraction = abstraction;
-		this.size = size;
-		setReasoningMode(reasoningMode);
+	@Override
+	protected String getVisualizationOutputPath() {
+		return "output_visualization/trainbenchmark_" + size + "_modelSeed";
+	}
 
-		if (visualize) {
-			visualizationOutputPath = "output_visualization/trainbenchmark_" + size + "_modelSeed";
-		}
+	@Override
+	protected Metamodel getMetamodel() {
+		return metamodel;
+	}
 
-		var filenameScenario = scenario.toString().toLowerCase();
-		filenameScenario = switch (filenameScenario) {
-			case "query" -> "repair";
-			case "simulate" -> "batch";
-			default -> filenameScenario;
-		};
-		var filenameAbstraction = "-" + abstraction.getFileInfix();
-		fileNamePrefix = fileNamePrefix + filenameScenario + filenameAbstraction + "-" + size + "-";
-		System.out.println(fileNamePrefix);
+	@Override
+	protected int getIndividualCount() {
+		return firstFreeId;
+	}
 
+	@Override
+	protected void configureDomain() {
 		posLength = Query.of("posLength", (builder, segment) -> builder
 				.clause(
 						segmentClass.call(segment),
@@ -952,21 +934,8 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 
 		booleanAttributeMaps.put(activeAttributeName, activeMap);
 
-		storeBuilder = storeBuilder
-				.with(QueryInterpreterAdapter.builder())
-				.with(PropagationAdapter.builder())
-				.with(StateCoderAdapter.builder()
-						.individuals(IntStream.range(0, firstFreeId).mapToObj(Tuple::of).toList())
-						.stateCodeCalculatorFactory(PartialNeighborhoodCalculator.factory(Concreteness.PARTIAL, 7))
-				)
-				.with(ModificationAdapter.builder())
-				.with(DesignSpaceExplorationAdapter.builder())
-				.with(createReasoningBuilder())
-				.with(new MultiObjectTranslator())
-				.with(new MetamodelTranslator(metamodel))
-				.with(new BasePredicateTranslator(active, List.of(routeClass), Set.of(), UNKNOWN,
-						new ConcretizationSettings(true, true)))
-		;
+		storeBuilder = storeBuilder.with(new BasePredicateTranslator(active, List.of(routeClass), Set.of(), UNKNOWN,
+				new ConcretizationSettings(true, true)));
 		var reasoningBuilder = storeBuilder.getAdapter(ReasoningBuilder.class);
 
 		posLengthLifted = reasoningBuilder.lift(Modality.MUST, Concreteness.PARTIAL, posLength);
@@ -982,172 +951,41 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 		queries.add(switchSetLifted);
 		queries.add(semaphoreNeighborLifted);
 		queries.add(connectedSegmentsLifted);
+	}
 
+	@Override
+	protected List<ScenarioRule> getScenarioRules(MeasurementScenario scenario) {
+		return switch (scenario) {
+			case QUERY -> List.of();
+			case SIMULATE -> List.of(
+					ScenarioRule.fireOne(activateRoute, routeClass),
+					ScenarioRule.fireOne(placeTrainOnRoute, routeClass, trackElementClass, semaphoreClass, signalEnum,
+							signalEnum),
+					ScenarioRule.fireOne(changeSwitch, switchClass, positionEnum, positionEnum),
+					ScenarioRule.fireOne(moveTrainOnRoute, trainClass, trackElementClass, trackElementClass),
+					ScenarioRule.fireOne(activateNextRoute, routeClass),
+					ScenarioRule.fireOne(moveTrainToNextRoute, trainClass, trackElementClass, trackElementClass,
+							routeClass, semaphoreClass, semaphoreClass, signalEnum, signalEnum),
+					ScenarioRule.fireOne(repairSwitchSet, switchClass, switchPositionClass, positionEnum, positionEnum));
+			case INJECT -> List.of(
+					ScenarioRule.fireOne(injectConnectedSegments, sensorClass, segmentClass, segmentClass, regionClass),
+					ScenarioRule.fireOne(injectPosLength, segmentClass),
+					ScenarioRule.fireOne(injectRouteSensor, routeClass, sensorClass),
+					ScenarioRule.fireOne(injectSemaphoreNeighbor, semaphoreClass, routeClass),
+					ScenarioRule.fireAll(injectSwitchMonitored, switchClass, sensorClass),
+					ScenarioRule.fireOne(injectSwitchSet, switchClass, positionEnum, positionEnum));
+			case REPAIR -> List.of(
+					ScenarioRule.fireOne(repairConnectedSegments, segmentClass, segmentClass, segmentClass),
+					ScenarioRule.fireOne(repairPosLength, segmentClass),
+					ScenarioRule.fireOne(repairRouteSensor, routeClass, sensorClass),
+					ScenarioRule.fireOne(repairSemaphoreNeighbor, semaphoreClass, routeClass),
+					ScenarioRule.fireOne(repairSwitchMonitored, switchClass, regionClass),
+					ScenarioRule.fireOne(repairSwitchSet, switchClass, switchPositionClass, positionEnum, positionEnum));
+		};
+	}
 
-		switch (scenario) {
-		case QUERY -> {
-			// no additional transitions or translators needed
-			storeBuilder = storeBuilder
-					.with(TransitionSystemAdapter.builder());
-		}
-		case SIMULATE -> {
-			storeBuilder = storeBuilder
-					.with(TransitionSystemAdapter.builder()
-							.transition(activateRoute)
-							.transition(placeTrainOnRoute)
-							.transition(changeSwitch)
-							.transition(moveTrainOnRoute)
-							.transition(activateNextRoute)
-							.transition(moveTrainToNextRoute)
-							.transition(repairSwitchSet)
-							.accept(_ -> () -> false) // full state space exploration
-					)
-					.with(new PredicateTranslator(
-							activateRoutePreconditionPartialRelation,
-							activateRoute.rule().getPrecondition(),
-							List.of(routeClass), Set.of(), true, UNKNOWN))
-					.with(new PredicateTranslator(
-							placeTrainOnRoutePreconditionPartialRelation,
-							placeTrainOnRoute.rule().getPrecondition(),
-							List.of(routeClass, trackElementClass, semaphoreClass, signalEnum, signalEnum), Set.of(), true, UNKNOWN))
-					.with(new PredicateTranslator(
-							changeSwitchPreconditionPartialRelation,
-							changeSwitch.rule().getPrecondition(),
-							List.of(switchClass, positionEnum, positionEnum), Set.of(), true, UNKNOWN))
-					.with(new PredicateTranslator(
-							moveTrainOnRoutePreconditionPartialRelation,
-							moveTrainOnRoute.rule().getPrecondition(),
-							List.of(trainClass, trackElementClass, trackElementClass), Set.of(), true, UNKNOWN))
-					.with(new PredicateTranslator(
-							activateNextRoutePreconditionPartialRelation,
-							activateNextRoute.rule().getPrecondition(),
-							List.of(routeClass), Set.of(), true, UNKNOWN))
-					.with(new PredicateTranslator(
-							moveTrainToNextRoutePreconditionPartialRelation,
-							moveTrainToNextRoute.rule().getPrecondition(),
-							List.of(trainClass, trackElementClass, trackElementClass, routeClass, semaphoreClass,
-									semaphoreClass, signalEnum, signalEnum), Set.of(), true, UNKNOWN))
-					.with(new PredicateTranslator(
-							repairSwitchSetPreconditionPartialRelation,
-							repairSwitchSet.rule().getPrecondition(),
-							List.of(switchClass, switchPositionClass, positionEnum, positionEnum), Set.of(), true, UNKNOWN));
-			fireOneTransitionRules.add(activateRoute.rule().getName());
-			fireOneTransitionRules.add(placeTrainOnRoute.rule().getName());
-			fireOneTransitionRules.add(changeSwitch.rule().getName());
-			fireOneTransitionRules.add(moveTrainOnRoute.rule().getName());
-			fireOneTransitionRules.add(activateNextRoute.rule().getName());
-			fireOneTransitionRules.add(moveTrainToNextRoute.rule().getName());
-			fireOneTransitionRules.add(repairSwitchSet.rule().getName());
-			symbolNamesToIgnoreForSize.add(activateRoutePreconditionPartialRelation.name());
-			symbolNamesToIgnoreForSize.add(placeTrainOnRoutePreconditionPartialRelation.name());
-			symbolNamesToIgnoreForSize.add(changeSwitchPreconditionPartialRelation.name());
-			symbolNamesToIgnoreForSize.add(moveTrainOnRoutePreconditionPartialRelation.name());
-			symbolNamesToIgnoreForSize.add(activateNextRoutePreconditionPartialRelation.name());
-			symbolNamesToIgnoreForSize.add(moveTrainToNextRoutePreconditionPartialRelation.name());
-			symbolNamesToIgnoreForSize.add(repairSwitchSetPreconditionPartialRelation.name());
-		}
-		case INJECT -> {
-			storeBuilder = storeBuilder
-					.with(TransitionSystemAdapter.builder()
-							.transition(injectConnectedSegments)
-							.transition(injectPosLength)
-							.transition(injectRouteSensor)
-							.transition(injectSemaphoreNeighbor)
-							.transition(injectSwitchMonitored)
-							.transition(injectSwitchSet)
-							.accept(_ -> () -> false) // full state space exploration
-					)
-					.with(new PredicateTranslator(
-							injectConnectedSegmentsPreconditionPartialRelation,
-							injectConnectedSegments.rule().getPrecondition(),
-							List.of(sensorClass, segmentClass, segmentClass, regionClass), Set.of(), true, UNKNOWN))
-					.with(new PredicateTranslator(
-							injectPosLengthPreconditionPartialRelation,
-							injectPosLength.rule().getPrecondition(),
-							List.of(segmentClass), Set.of(), true, UNKNOWN))
-					.with(new PredicateTranslator(
-							injectRouteSensorPreconditionPartialRelation,
-							injectRouteSensor.rule().getPrecondition(),
-							List.of(routeClass, sensorClass), Set.of(), true, UNKNOWN))
-					.with(new PredicateTranslator(
-							injectSemaphoreNeighborPreconditionPartialRelation,
-							injectSemaphoreNeighbor.rule().getPrecondition(),
-							List.of(semaphoreClass, routeClass), Set.of(), true, UNKNOWN))
-					.with(new PredicateTranslator(
-							injectSwitchMonitoredPreconditionPartialRelation,
-							injectSwitchMonitored.rule().getPrecondition(),
-							List.of(switchClass, sensorClass), Set.of(), true, UNKNOWN))
-					.with(new PredicateTranslator(
-							injectSwitchSetPreconditionPartialRelation,
-							injectSwitchSet.rule().getPrecondition(),
-							List.of(switchClass, positionEnum, positionEnum), Set.of(), true, UNKNOWN));
-			fireOneTransitionRules.add(injectConnectedSegments.rule().getName());
-			fireOneTransitionRules.add(injectPosLength.rule().getName());
-			fireOneTransitionRules.add(injectRouteSensor.rule().getName());
-			fireOneTransitionRules.add(injectSemaphoreNeighbor.rule().getName());
-			fireOneTransitionRules.add(injectSwitchSet.rule().getName());
-			fireAllTransitionRules.add(injectSwitchMonitored.rule().getName());
-			symbolNamesToIgnoreForSize.add(injectConnectedSegmentsPreconditionPartialRelation.name());
-			symbolNamesToIgnoreForSize.add(injectPosLengthPreconditionPartialRelation.name());
-			symbolNamesToIgnoreForSize.add(injectRouteSensorPreconditionPartialRelation.name());
-			symbolNamesToIgnoreForSize.add(injectSemaphoreNeighborPreconditionPartialRelation.name());
-			symbolNamesToIgnoreForSize.add(injectSwitchMonitoredPreconditionPartialRelation.name());
-			symbolNamesToIgnoreForSize.add(injectSwitchSetPreconditionPartialRelation.name());
-		}
-		case REPAIR -> {
-			storeBuilder = storeBuilder
-					.with(TransitionSystemAdapter.builder()
-							.transition(repairConnectedSegments)
-							.transition(repairPosLength)
-							.transition(repairRouteSensor)
-							.transition(repairSemaphoreNeighbor)
-							.transition(repairSwitchMonitored)
-							.transition(repairSwitchSet)
-							.accept(_ -> () -> false) // full state space exploration
-					)
-					.with(new PredicateTranslator(
-							repairConnectedSegmentsPreconditionPartialRelation,
-							repairConnectedSegments.rule().getPrecondition(),
-							List.of(segmentClass, segmentClass, segmentClass), Set.of(), true, UNKNOWN))
-					.with(new PredicateTranslator(
-							repairPosLengthPreconditionPartialRelation,
-							repairPosLength.rule().getPrecondition(),
-							List.of(segmentClass), Set.of(), true, UNKNOWN))
-					.with(new PredicateTranslator(
-							repairRouteSensorPreconditionPartialRelation,
-							repairRouteSensor.rule().getPrecondition(),
-							List.of(routeClass, sensorClass), Set.of(), true, UNKNOWN))
-					.with(new PredicateTranslator(
-							repairSemaphoreNeighborPreconditionPartialRelation,
-							repairSemaphoreNeighbor.rule().getPrecondition(),
-							List.of(semaphoreClass, routeClass), Set.of(), true, UNKNOWN))
-					.with(new PredicateTranslator(
-							repairSwitchMonitoredPreconditionPartialRelation,
-							repairSwitchMonitored.rule().getPrecondition(),
-							List.of(switchClass, regionClass), Set.of(), true, UNKNOWN))
-					.with(new PredicateTranslator(
-							repairSwitchSetPreconditionPartialRelation,
-							repairSwitchSet.rule().getPrecondition(),
-							List.of(switchClass, switchPositionClass, positionEnum, positionEnum), Set.of(), true, UNKNOWN));
-
-			fireOneTransitionRules.add(repairConnectedSegments.rule().getName());
-			fireOneTransitionRules.add(repairPosLength.rule().getName());
-			fireOneTransitionRules.add(repairRouteSensor.rule().getName());
-			fireOneTransitionRules.add(repairSemaphoreNeighbor.rule().getName());
-			fireOneTransitionRules.add(repairSwitchMonitored.rule().getName());
-			fireOneTransitionRules.add(repairSwitchSet.rule().getName());
-			symbolNamesToIgnoreForSize.add(repairConnectedSegmentsPreconditionPartialRelation.name());
-			symbolNamesToIgnoreForSize.add(repairPosLengthPreconditionPartialRelation.name());
-			symbolNamesToIgnoreForSize.add(repairRouteSensorPreconditionPartialRelation.name());
-			symbolNamesToIgnoreForSize.add(repairSemaphoreNeighborPreconditionPartialRelation.name());
-			symbolNamesToIgnoreForSize.add(repairSwitchMonitoredPreconditionPartialRelation.name());
-			symbolNamesToIgnoreForSize.add(repairSwitchSetPreconditionPartialRelation.name());
-		}
-		default -> throw new IllegalArgumentException("Invalid scenario for this measurement: " + scenario);
-		}
-
-		String pathToCsvFolder = getInputFolder("input/models/trainbenchmark");
-
+	@Override
+	protected void loadInput(String folder) {
 		signalEnumMap.put("Signal::FAILURE", Tuple.of(SIGNAL_FAILURE));
 		signalEnumMap.put("Signal::STOP", Tuple.of(SIGNAL_STOP));
 		signalEnumMap.put("Signal::GO", Tuple.of(SIGNAL_GO));
@@ -1156,91 +994,21 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 		positionEnumMap.put("Position::DIVERGING", Tuple.of(POSITION_DIVERGING));
 		railwayContainerClassSet.put(Tuple.of(firstFreeId), TRUE);
 
-		for (var csvFile :
-				Objects.requireNonNull(new File(pathToCsvFolder).listFiles((dir, name) -> name.startsWith(fileNamePrefix) &&
-						name.endsWith(".csv") && classMaps.keySet().stream().anyMatch(name::contains)))) {
-			String relationName = csvFile.getName().replace(fileNamePrefix, "").replace(".csv", "");
-			System.out.println("Loading class: " + relationName);
-			var inputMap = classMaps.get(relationName);
-			try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(csvFile))) {
-				String line;
-				while ((line = br.readLine()) != null) {
-					String[] values = line.split(",");
-					inputMap.put(Tuple.of(Integer.parseInt(values[0]) + firstFreeId),
-							TruthValue.valueOf(values[1].toUpperCase()));
-				}
-			} catch (java.io.IOException e) {
-				e.printStackTrace();
+		super.loadInput(folder);
+		loadCsvFiles(folder, booleanAttributeMaps, "attribute",
+				(map, row) -> map.put(Tuple.of(nodeId(row[0])), truthValue(row[1])));
+		loadCsvFiles(folder, intAttributeMaps, "attribute",
+				(map, row) -> map.put(Tuple.of(nodeId(row[0])), IntInterval.of(Integer.parseInt(row[1]))));
+		loadCsvFiles(folder, enumAttributeMaps, "attribute", (map, row) -> {
+			var enumValue = signalEnumMap.get(row[1]);
+			if (enumValue == null) {
+				enumValue = positionEnumMap.get(row[1]);
 			}
-		}
-		for (var csvFile :
-				Objects.requireNonNull(new File(pathToCsvFolder).listFiles((dir, name) -> name.startsWith(fileNamePrefix) &&
-						name.endsWith(".csv") && relationMaps.keySet().stream().anyMatch(name::contains)))) {
-			String relationName = csvFile.getName().replace(fileNamePrefix, "").replace(".csv", "");
-			var inputMap = relationMaps.get(relationName);
-			try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(csvFile))) {
-				String line;
-				while ((line = br.readLine()) != null) {
-					String[] values = line.split(",");
-					inputMap.put(Tuple.of(Integer.parseInt(values[0]) + firstFreeId,
-							Integer.parseInt(values[1]) + firstFreeId), TruthValue.valueOf(values[2].toUpperCase()));
-				}
-			} catch (java.io.IOException e) {
-				e.printStackTrace();
+			if (enumValue == null) {
+				throw new IllegalArgumentException("Invalid enum value: " + row[1]);
 			}
-		}
-		for (var csvFile :
-				Objects.requireNonNull(new File(pathToCsvFolder).listFiles((dir, name) -> name.startsWith(fileNamePrefix) &&
-						name.endsWith(".csv") && booleanAttributeMaps.keySet().stream().anyMatch(name::contains)))) {
-			String relationName = csvFile.getName().replace(fileNamePrefix, "").replace(".csv", "");
-			var inputMap = booleanAttributeMaps.get(relationName);
-			try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(csvFile))) {
-				String line;
-				while ((line = br.readLine()) != null) {
-					String[] values = line.split(",");
-					inputMap.put(Tuple.of(Integer.parseInt(values[0]) + firstFreeId), TruthValue.valueOf(values[1].toUpperCase()));
-				}
-			} catch (java.io.IOException e) {
-				e.printStackTrace();
-			}
-		}
-		for (var csvFile :
-				Objects.requireNonNull(new File(pathToCsvFolder).listFiles((dir, name) -> name.startsWith(fileNamePrefix) &&
-						name.endsWith(".csv") && intAttributeMaps.keySet().stream().anyMatch(name::contains)))) {
-			String relationName = csvFile.getName().replace(fileNamePrefix, "").replace(".csv", "");
-			var inputMap = intAttributeMaps.get(relationName);
-			try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(csvFile))) {
-				String line;
-				while ((line = br.readLine()) != null) {
-					String[] values = line.split(",");
-					inputMap.put(Tuple.of(Integer.parseInt(values[0]) + firstFreeId), IntInterval.of(Integer.parseInt(values[1])));
-				}
-			} catch (java.io.IOException e) {
-				e.printStackTrace();
-			}
-		}
-		for (var csvFile :
-				Objects.requireNonNull(new File(pathToCsvFolder).listFiles((dir, name) -> name.startsWith(fileNamePrefix) &&
-						name.endsWith(".csv") && enumAttributeMaps.keySet().stream().anyMatch(name::contains)))) {
-			String relationName = csvFile.getName().replace(fileNamePrefix, "").replace(".csv", "");
-			var inputMap = enumAttributeMaps.get(relationName);
-			try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(csvFile))) {
-				String line;
-				while ((line = br.readLine()) != null) {
-					String[] values = line.split(",");
-					var enumValue = signalEnumMap.get(values[1]);
-					if (enumValue == null) {
-						enumValue = positionEnumMap.get(values[1]);
-					}
-					if (enumValue == null) {
-						throw new IllegalArgumentException("Invalid enum value: " + values[1]);
-					}
-					inputMap.put(Tuple.of(Integer.parseInt(values[0]) + firstFreeId, enumValue.get(0)), TruthValue.valueOf(values[2].toUpperCase()));
-				}
-			} catch (java.io.IOException e) {
-				e.printStackTrace();
-			}
-		}
+			map.put(Tuple.of(nodeId(row[0]), enumValue.get(0)), truthValue(row[2]));
+		});
 
 		// The only RailwayContainer is the one created above, so it contains every Region and Route. The input has
 		// no 'regions' and 'routes' files, so add these containment links explicitly instead of relying on
@@ -1263,205 +1031,26 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 			activeMap.clear();
 			routeClassSet.forEach((tuple, value) -> activeMap.put(tuple, FALSE));
 		}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-		var nodeCount = classMaps.values().stream().flatMap(map -> map.keySet().stream())
-				.mapToInt(t -> t.get(0)).max().orElse(0) + 1;
-		System.out.println(nodeCount + " nodes in the model seed");
-
-		initStartTime = System.nanoTime();
-		modelSeedBuilder = ModelSeed.builder(nodeCount)
-				.seed(MultiObjectTranslator.COUNT_SYMBOL, builder -> builder
-						.reducedValue(CardinalityIntervals.ONE)
-				)
-				.seed(ContainmentHierarchyTranslator.CONTAINED_SYMBOL, builder ->
-						builder.reducedValue(UNKNOWN))
-				.seed(ContainmentHierarchyTranslator.CONTAINER_SYMBOL, builder ->
-						builder.reducedValue(UNKNOWN))
-				.seed(ContainmentHierarchyTranslator.CONTAINS_SYMBOL, builder ->
-						builder.reducedValue(UNKNOWN))
-		;
-
-		// The 'routes' and 'regions' edges are added to relationMaps above.
-		for (var entry : classMaps.entrySet()) {
-			String relationName = entry.getKey();
-			Map<Tuple, TruthValue> valueMap = entry.getValue();
-			var partialRelation = switch (relationName) {
-				case RegionClassName -> regionClass;
-				case SemaphoreClassName -> semaphoreClass;
-				case RouteClassName -> routeClass;
-				case SwitchPositionClassName -> switchPositionClass;
-				case SensorClassName -> sensorClass;
-				case SegmentClassName -> segmentClass;
-				case SwitchClassName -> switchClass;
-				case RailwayContainerClassName -> railwayContainerClass;
-				case TrackElementClassName -> trackElementClass;
-				case TrainClassName -> trainClass;
-				default -> throw new IllegalArgumentException("Unknown relation name: " + relationName);
-			};
-			modelSeedBuilder.seed(partialRelation, builder -> {
-				for (var valueEntry : valueMap.entrySet()) {
-					builder.put(valueEntry.getKey(), valueEntry.getValue());
-				}
-				builder.reducedValue(UNKNOWN);
-			});
-		}
-
-
-		for (var mapEntry : relationMaps.entrySet()) {
-			String relationName = mapEntry.getKey();
-			Map<Tuple, TruthValue> valueMap = mapEntry.getValue();
-			var partialRelation = switch (relationName) {
-				case monitorsRelationName -> monitors;
-				case sensorsRelationName -> sensors;
-				case elementsRelationName -> elements;
-				case positionsRelationName -> positions;
-				case followsRelationName -> follows;
-				case semaphoresRelationName -> semaphores;
-				case regionsRelationName -> regions;
-				case routesRelationName -> routes;
-				case routeRelationName -> route;
-				default -> null;
-			};
-			if (partialRelation == null) {
-				continue;
-			}
-			modelSeedBuilder.seed(partialRelation, builder -> {
-				for (var valueEntry : valueMap.entrySet()) {
-					builder.put(valueEntry.getKey(), valueEntry.getValue());
-				}
-				builder.reducedValue(UNKNOWN);
-			});
-		}
-
-
-		for (var mapEntry : relationMaps.entrySet()) {
-			String relationName = mapEntry.getKey();
-			Map<Tuple, TruthValue> valueMap = mapEntry.getValue();
-			var partialRelation = switch (relationName) {
-				case requiresRelationName -> requires;
-				case entryRelationName -> entry;
-				case exitRelationName -> exit;
-				case targetRelationName -> target;
-				case monitoredByRelationName -> monitoredBy;
-				case connectsToRelationName -> connectsTo;
-				case straightRelationName -> straight;
-				case divergingRelationName -> diverging;
-				case locationRelationName -> location;
-				default -> null;
-			};
-			if (partialRelation == null) {
-				continue;
-			}
-			modelSeedBuilder.seed(partialRelation, builder -> {
-				for (var valueEntry : valueMap.entrySet()) {
-					builder.put(valueEntry.getKey(), valueEntry.getValue());
-				}
-				builder.reducedValue(FALSE);
-			});
-		}
-
-		for (var entry : enumMaps.entrySet()) {
-			String relationName = entry.getKey();
-			Map<String, Tuple> tuples = entry.getValue();
-			var partialRelation = switch (relationName) {
-				case SignalEnumName -> signalEnum;
-				case PositionEnumName -> positionEnum;
-				default -> throw new IllegalArgumentException("Unknown relation name: " + relationName);
-			};
-			modelSeedBuilder.seed(partialRelation, builder -> {
-				for (var tupleEntry : tuples.entrySet()) {
-					builder.put(tupleEntry.getValue(), TRUE);
-				}
-				builder.reducedValue(UNKNOWN);
-			});
-		}
-
-		for (var mapEntry : enumAttributeMaps.entrySet()) {
-			String relationName = mapEntry.getKey();
-			Map<Tuple, TruthValue> valueMap = mapEntry.getValue();
-			var partialRelation = switch (relationName) {
-				case signalRelationName -> signal;
-				case positionRelationName -> position;
-				case currentPositionRelationName -> currentPosition;
-				default -> throw new IllegalArgumentException("Unknown relation name: " + relationName);
-			};
-			modelSeedBuilder.seed(partialRelation, builder -> {
-				for (var valueEntry : valueMap.entrySet()) {
-					builder.put(valueEntry.getKey(), valueEntry.getValue());
-				}
-				builder.reducedValue(FALSE);
-			});
-		}
-
-		for (var mapEntry : booleanAttributeMaps.entrySet()) {
-			String relationName = mapEntry.getKey();
-			Map<Tuple, TruthValue> valueMap = mapEntry.getValue();
-			if (!relationName.equals(activeAttributeName)) {
-				throw new IllegalArgumentException("Unknown relation name: " + relationName);
-			}
-			var partialRelation = active;
-			modelSeedBuilder.seed(partialRelation, builder -> {
-				for (var valueEntry : valueMap.entrySet()) {
-					builder.put(valueEntry.getKey(), valueEntry.getValue());
-				}
-				builder.reducedValue(UNKNOWN);
-			});
-		}
-
-		for (var mapEntry : intAttributeMaps.entrySet()) {
-			String relationName = mapEntry.getKey();
-			Map<Tuple, IntInterval> valueMap = mapEntry.getValue();
-			if (!relationName.equals(lengthAttributeName)) {
-				throw new IllegalArgumentException("Unknown relation name: " + relationName);
-			}
-			var partialRelation = length;
-			modelSeedBuilder.seed(partialRelation, builder -> {
-				for (var valueEntry : valueMap.entrySet()) {
-					builder.put(valueEntry.getKey(), valueEntry.getValue());
-				}
-				builder.reducedValue(IntInterval.UNKNOWN);
-			});
-		}
-
-		switch (scenario) {
-		case SIMULATE -> {
-			modelSeedBuilder.seed(activateRoutePreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-			modelSeedBuilder.seed(placeTrainOnRoutePreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-			modelSeedBuilder.seed(changeSwitchPreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-			modelSeedBuilder.seed(moveTrainOnRoutePreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-			modelSeedBuilder.seed(activateNextRoutePreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-			modelSeedBuilder.seed(moveTrainToNextRoutePreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-			modelSeedBuilder.seed(repairSwitchSetPreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-		}
-		case INJECT -> {
-			modelSeedBuilder.seed(injectConnectedSegmentsPreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-			modelSeedBuilder.seed(injectPosLengthPreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-			modelSeedBuilder.seed(injectRouteSensorPreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-			modelSeedBuilder.seed(injectSemaphoreNeighborPreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-			modelSeedBuilder.seed(injectSwitchMonitoredPreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-			modelSeedBuilder.seed(injectSwitchSetPreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-
-		}
-		case REPAIR -> {
-			modelSeedBuilder.seed(repairConnectedSegmentsPreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-			modelSeedBuilder.seed(repairPosLengthPreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-			modelSeedBuilder.seed(repairRouteSensorPreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-			modelSeedBuilder.seed(repairSemaphoreNeighborPreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-			modelSeedBuilder.seed(repairSwitchMonitoredPreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-			modelSeedBuilder.seed(repairSwitchSetPreconditionPartialRelation, builder -> builder.reducedValue(UNKNOWN));
-		}
-
-		}
-
-		this.modelSeed = this.modelSeedBuilder.build();
-		super.init();
 	}
 
 	@Override
-	protected boolean renderTransitionsToAlreadyVisitedStates() {
-		return true;
+	protected void seedModel(ModelSeed.Builder seedBuilder) {
+		seedFromMaps(seedBuilder, classMaps, UNKNOWN, regionClass, semaphoreClass, routeClass, switchPositionClass,
+				sensorClass, segmentClass, switchClass, railwayContainerClass, trackElementClass, trainClass);
+		seedFromMaps(seedBuilder, relationMaps, UNKNOWN, monitors, sensors, elements, positions, follows, semaphores,
+				regions, routes, route);
+		seedFromMaps(seedBuilder, relationMaps, FALSE, requires, entry, exit, target, monitoredBy, connectsTo,
+				straight, diverging, location);
+		for (var enumRelation : List.of(signalEnum, positionEnum)) {
+			var literals = enumMaps.get(enumRelation.name());
+			seedBuilder.seed(enumRelation, builder -> {
+				literals.values().forEach(literal -> builder.put(literal, TRUE));
+				builder.reducedValue(UNKNOWN);
+			});
+		}
+		seedFromMaps(seedBuilder, enumAttributeMaps, FALSE, signal, position, currentPosition);
+		seedFromMaps(seedBuilder, booleanAttributeMaps, UNKNOWN, active);
+		seed(seedBuilder, length, lengthMap, IntInterval.UNKNOWN);
 	}
 
 	public MeasurementResult runQueries(int steps) {

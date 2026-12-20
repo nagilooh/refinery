@@ -1,7 +1,10 @@
 package tools.refinery.measurement;
 
-import org.jspecify.annotations.NonNull;
+import tools.refinery.logic.AbstractValue;
 import tools.refinery.logic.dnf.RelationalQuery;
+import tools.refinery.logic.term.cardinalityinterval.CardinalityIntervals;
+import tools.refinery.logic.term.truthvalue.TruthValue;
+import tools.refinery.store.dse.modification.ModificationAdapter;
 import tools.refinery.store.dse.propagation.PropagationAdapter;
 import tools.refinery.store.dse.propagation.PropagationRejectedResult;
 import tools.refinery.store.dse.propagation.PropagationResult;
@@ -12,22 +15,36 @@ import tools.refinery.store.model.ModelStore;
 import tools.refinery.store.model.ModelStoreBuilder;
 import tools.refinery.store.query.ModelQueryAdapter;
 import tools.refinery.store.query.ModelQueryBuilder;
-import tools.refinery.store.query.resultset.ResultSet;
+import tools.refinery.store.query.interpreter.QueryInterpreterAdapter;
 import tools.refinery.store.reasoning.ReasoningAdapter;
 import tools.refinery.store.reasoning.ReasoningBuilder;
 import tools.refinery.store.reasoning.ReasoningMode;
 import tools.refinery.store.reasoning.ReasoningStoreAdapter;
+import tools.refinery.store.reasoning.interpretation.PartialNeighborhoodCalculator;
+import tools.refinery.store.reasoning.literal.Concreteness;
+import tools.refinery.store.reasoning.representation.PartialRelation;
+import tools.refinery.store.reasoning.representation.PartialSymbol;
 import tools.refinery.store.reasoning.seed.ModelSeed;
+import tools.refinery.store.reasoning.translator.containment.ContainmentHierarchyTranslator;
+import tools.refinery.store.reasoning.translator.metamodel.Metamodel;
+import tools.refinery.store.reasoning.translator.metamodel.MetamodelTranslator;
+import tools.refinery.store.reasoning.translator.multiobject.MultiObjectTranslator;
+import tools.refinery.store.reasoning.translator.predicate.PredicateTranslator;
 import tools.refinery.store.representation.Symbol;
 import tools.refinery.store.statecoding.StateCoderAdapter;
 import tools.refinery.store.transition.system.TransitionSystemAdapter;
+import tools.refinery.store.transition.system.statespace.TransitionRule;
 import tools.refinery.store.transition.system.strategy.TransitionSystemStoreManager;
 import tools.refinery.store.dse.transition.statespace.StateSpaceStore;
 import tools.refinery.store.tuple.Tuple;
 import tools.refinery.visualization.ModelVisualizerAdapter;
 import tools.refinery.visualization.internal.FileFormat;
 
+import java.io.*;
 import java.util.*;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.stream.IntStream;
 
 /**
  * Common base class for measurement classes. Extracts shared fields and behavior used by
@@ -42,8 +59,6 @@ public abstract class MeasurementBase implements MeasurementCase {
 
 	protected List<RelationalQuery> queries = new ArrayList<>();
 	protected Map<String, MeasuredTransitionRule> measuredTransitionRules = new HashMap<>();
-	protected List<String> fireOneTransitionRules = new ArrayList<>();
-	protected List<String> fireAllTransitionRules = new ArrayList<>();
 
 	protected int tupleSize;
 	protected Map<RelationalQuery, List<Long>> queryTimes = new HashMap<>();
@@ -101,7 +116,191 @@ public abstract class MeasurementBase implements MeasurementCase {
 		return ReasoningAdapter.builder(reasoningMode);
 	}
 
-	protected void init() {
+	protected String fileNamePrefix;
+
+	protected final Map<String, Map<Tuple, TruthValue>> classMaps = new HashMap<>();
+
+	protected final Map<String, Map<Tuple, TruthValue>> relationMaps = new HashMap<>();
+
+	private final Map<String, ScenarioRule> scenarioRules = new LinkedHashMap<>();
+
+
+	protected record ScenarioRule(TransitionRule transition, TransitionType type,
+								  List<PartialRelation> parameterTypes) {
+		public static ScenarioRule fireOne(TransitionRule transition, PartialRelation... parameterTypes) {
+			return new ScenarioRule(transition, TransitionType.FIRE_ONE, List.of(parameterTypes));
+		}
+
+		public static ScenarioRule fireAll(TransitionRule transition, PartialRelation... parameterTypes) {
+			return new ScenarioRule(transition, TransitionType.FIRE_ALL, List.of(parameterTypes));
+		}
+	}
+
+	protected abstract String getModelFilePrefix();
+
+	protected abstract String getDefaultInputFolder();
+
+	protected abstract String getVisualizationOutputPath();
+
+	protected abstract Metamodel getMetamodel();
+
+	protected abstract void configureDomain();
+
+	protected abstract List<ScenarioRule> getScenarioRules(MeasurementScenario scenario);
+
+	protected abstract void seedModel(ModelSeed.Builder seedBuilder);
+
+	protected int getIndividualCount() {
+		return 0;
+	}
+
+	protected Map<Tuple, TruthValue> getExistsSeed() {
+		return Map.of();
+	}
+
+	protected void loadInput(String folder) {
+		loadCsvFiles(folder, classMaps, "class",
+				(map, row) -> map.put(Tuple.of(nodeId(row[0])), truthValue(row[1])));
+		loadCsvFiles(folder, relationMaps, "relation",
+				(map, row) -> map.put(Tuple.of(nodeId(row[0]), nodeId(row[1])), truthValue(row[2])));
+	}
+
+	@Override
+	public void init(int size, MeasurementScenario scenario, Abstraction abstraction, ReasoningMode reasoningMode,
+					 boolean visualize) {
+		this.visualize = visualize;
+		this.scenario = scenario;
+		this.abstraction = abstraction;
+		this.size = size;
+		setReasoningMode(reasoningMode);
+		if (visualize) {
+			visualizationOutputPath = getVisualizationOutputPath();
+		}
+		var fileScenario = switch (scenario) {
+			case QUERY -> "repair";
+			case SIMULATE -> "batch";
+			default -> scenario.name().toLowerCase();
+		};
+		fileNamePrefix = getModelFilePrefix() + "-" + fileScenario + "-" + abstraction.getFileInfix() + "-" + size +
+				"-";
+		System.out.println(fileNamePrefix);
+
+		storeBuilder = storeBuilder
+				.with(QueryInterpreterAdapter.builder())
+				.with(PropagationAdapter.builder())
+				.with(StateCoderAdapter.builder()
+						.individuals(IntStream.range(0, getIndividualCount()).mapToObj(Tuple::of).toList())
+						.stateCodeCalculatorFactory(PartialNeighborhoodCalculator.factory(Concreteness.PARTIAL, 7)))
+				.with(ModificationAdapter.builder())
+				.with(DesignSpaceExplorationAdapter.builder())
+				.with(createReasoningBuilder())
+				.with(new MultiObjectTranslator())
+				.with(new MetamodelTranslator(getMetamodel()));
+		configureDomain();
+		registerRules(getScenarioRules(scenario));
+
+		loadInput(getInputFolder(getDefaultInputFolder()));
+		var nodeCount = classMaps.values().stream()
+				.flatMap(map -> map.keySet().stream())
+				.mapToInt(tuple -> tuple.get(0))
+				.max().orElse(0) + 1;
+		System.out.println(nodeCount + " nodes in the model seed");
+
+		initStartTime = System.nanoTime();
+		var seedBuilder = ModelSeed.builder(nodeCount)
+				.seed(MultiObjectTranslator.COUNT_SYMBOL, builder -> {
+					getExistsSeed().forEach((tuple, value) -> builder.put(tuple, switch (value) {
+						case TRUE -> CardinalityIntervals.ONE;
+						case FALSE -> CardinalityIntervals.NONE;
+						case UNKNOWN -> CardinalityIntervals.LONE;
+						case ERROR -> CardinalityIntervals.ERROR;
+					}));
+					builder.reducedValue(CardinalityIntervals.ONE);
+				})
+				.seed(ContainmentHierarchyTranslator.CONTAINED_SYMBOL, builder -> builder.reducedValue(TruthValue.UNKNOWN))
+				.seed(ContainmentHierarchyTranslator.CONTAINER_SYMBOL, builder -> builder.reducedValue(TruthValue.UNKNOWN))
+				.seed(ContainmentHierarchyTranslator.CONTAINS_SYMBOL, builder -> builder.reducedValue(TruthValue.UNKNOWN));
+		seedModel(seedBuilder);
+		for (var rule : scenarioRules.values()) {
+			seedBuilder.seed(rule.transition().preconditionRelation(),
+					builder -> builder.reducedValue(TruthValue.UNKNOWN));
+		}
+		modelSeed = seedBuilder.build();
+		buildModel();
+	}
+
+	private void registerRules(List<ScenarioRule> rules) {
+		var transitionSystemBuilder = TransitionSystemAdapter.builder();
+		for (var rule : rules) {
+			transitionSystemBuilder.transition(rule.transition());
+		}
+		if (scenario != MeasurementScenario.QUERY) {
+			transitionSystemBuilder.accept(_ -> () -> false); // full state space exploration
+		}
+		storeBuilder = storeBuilder.with(transitionSystemBuilder);
+		for (var rule : rules) {
+			var transition = rule.transition();
+			storeBuilder = storeBuilder.with(new PredicateTranslator(transition.preconditionRelation(),
+					transition.rule().getPrecondition(), rule.parameterTypes(), Set.of(), true, TruthValue.UNKNOWN));
+			var name = transition.rule().getName();
+			if (scenarioRules.put(name, rule) != null) {
+				throw new IllegalArgumentException("Duplicate rule name: " + name);
+			}
+			symbolNamesToIgnoreForSize.add(transition.preconditionRelation().name());
+		}
+	}
+
+	protected int nodeId(String inputId) {
+		return Integer.parseInt(inputId) + getIndividualCount();
+	}
+
+	protected static TruthValue truthValue(String inputValue) {
+		return TruthValue.valueOf(inputValue.toUpperCase());
+	}
+
+	protected static void readCsv(File file, Consumer<String[]> rowReader) {
+		try (var reader = new BufferedReader(new FileReader(file))) {
+			String line;
+			while ((line = reader.readLine()) != null) {
+				rowReader.accept(line.split(","));
+			}
+		} catch (IOException e) {
+			throw new UncheckedIOException("Cannot read input file " + file, e);
+		}
+	}
+
+	protected <T> void loadCsvFiles(String folder, Map<String, T> maps, String kind,
+									BiConsumer<T, String[]> rowReader) {
+		var files = Objects.requireNonNull(new File(folder).listFiles((dir, name) ->
+				name.startsWith(fileNamePrefix) && name.endsWith(".csv")), () -> "Cannot list " + folder);
+		for (var file : files) {
+			var name = file.getName().substring(fileNamePrefix.length(), file.getName().length() - ".csv".length());
+			var target = maps.get(name);
+			if (target != null) {
+				System.out.println("Loading " + kind + ": " + name + " from file: " + file.getName());
+				readCsv(file, row -> rowReader.accept(target, row));
+			}
+		}
+	}
+
+	protected static <A extends AbstractValue<A, ?>> void seed(ModelSeed.Builder seedBuilder,
+															   PartialSymbol<A, ?> symbol, Map<Tuple, A> values,
+															   A defaultValue) {
+		seedBuilder.seed(symbol, builder -> {
+			values.forEach(builder::put);
+			builder.reducedValue(defaultValue);
+		});
+	}
+
+	protected static void seedFromMaps(ModelSeed.Builder seedBuilder, Map<String, Map<Tuple, TruthValue>> maps,
+									   TruthValue defaultValue, PartialRelation... relations) {
+		for (var relation : relations) {
+			var values = Objects.requireNonNull(maps.get(relation.name()), () -> "No input map for " + relation);
+			seed(seedBuilder, relation, values, defaultValue);
+		}
+	}
+
+	private void buildModel() {
 		if (visualize) {
 			storeBuilder = storeBuilder.with(ModelVisualizerAdapter.builder()
 					.withOutputPath(visualizationOutputPath)
@@ -135,15 +334,12 @@ public abstract class MeasurementBase implements MeasurementCase {
 			queryMatches.put(query, new ArrayList<>());
 		}
 		for (var transition : tsAdapter.getTransitions()) {
-			TransitionType transitionType;
-			if (fireOneTransitionRules.contains(transition.toString())) {
-				transitionType = TransitionType.FIRE_ONE;
-			} else if (fireAllTransitionRules.contains(transition.toString())) {
-				transitionType = TransitionType.FIRE_ALL;
-			} else {
-				transitionType = TransitionType.FIRE_ONE;
+			var name = transition.toString();
+			var rule = scenarioRules.get(name);
+			if (rule == null) {
+				throw new IllegalStateException("Transition " + name + " is not a rule of the scenario");
 			}
-			measuredTransitionRules.put(transition.toString(), new MeasuredTransitionRule(transition, transitionType));
+			measuredTransitionRules.put(name, new MeasuredTransitionRule(transition, rule.type()));
 		}
 		if (visualize) {
 			stateSpaceStore.addState(currentVersion, stateCoderAdapter.calculateModelCode(), false, false);
@@ -398,10 +594,9 @@ public abstract class MeasurementBase implements MeasurementCase {
 				.sum();
 	}
 
-    /**
-     * Subclasses control the boolean parameter passed to the model visualizer when finishing.
-     */
-    protected abstract boolean renderTransitionsToAlreadyVisitedStates();
+    protected boolean renderTransitionsToAlreadyVisitedStates() {
+		return true;
+	}
 
 	public int getTupleSize() {
 		// get interpretations for each symbol and sum their sizes
