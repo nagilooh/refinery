@@ -18,6 +18,7 @@ import tools.refinery.store.model.ModelStore;
 import tools.refinery.store.model.ModelStoreBuilder;
 import tools.refinery.store.query.ModelQueryBuilder;
 import tools.refinery.store.reasoning.ReasoningBuilder;
+import tools.refinery.store.reasoning.ReasoningMode;
 import tools.refinery.store.reasoning.ReasoningStoreAdapter;
 import tools.refinery.store.reasoning.interpretation.PartialInterpretation;
 import tools.refinery.store.reasoning.lifting.DnfLifter;
@@ -52,7 +53,6 @@ public class ReasoningBuilderImpl extends AbstractModelAdapterBuilder<ReasoningS
 	private final DnfLifter lifter;
 	private final PartialQueryRewriter queryRewriter;
 	private Set<Concreteness> requiredInterpretations;
-	private boolean transitionsOnly;
 	private final Map<AnyPartialSymbol, AnyPartialSymbolTranslator> translators = new LinkedHashMap<>();
 	private final Map<AnyPartialSymbol, PartialInterpretation.Factory<?, ?>> symbolInterpreters =
 			new LinkedHashMap<>();
@@ -62,39 +62,35 @@ public class ReasoningBuilderImpl extends AbstractModelAdapterBuilder<ReasoningS
 	private final List<PartialModelInitializer> initializers = new ArrayList<>();
 	private final List<Objective> objectives = new ArrayList<>();
 
+	private final ReasoningMode mode;
+
 	public ReasoningBuilderImpl() {
-		this(false);
+		this(ReasoningMode.FULL);
 	}
 
-	public ReasoningBuilderImpl(boolean concrete) {
-		lifter = new DnfLifter(concrete);
+	public ReasoningBuilderImpl(ReasoningMode mode) {
+		this.mode = mode;
+		lifter = new DnfLifter(mode == ReasoningMode.CONCRETE);
 		queryRewriter = new PartialQueryRewriter(lifter);
-		// In concrete mode, the {@code PARTIAL} interpretation is an alias of the {@code CANDIDATE} one.
-		requiredInterpretations = concrete ? Set.of(DnfLifter.CONCRETE_CONCRETENESS) :
-				Set.of(Concreteness.values());
+		requiredInterpretations = switch (mode) {
+			case FULL -> Set.of(Concreteness.values());
+			// Candidate interpretations are only needed for refining the model into a concrete solution.
+			case PARTIAL -> Set.of(Concreteness.PARTIAL);
+			// The {@code PARTIAL} interpretation is an alias of the {@code CANDIDATE} one.
+			case CONCRETE -> Set.of(DnfLifter.CONCRETE_CONCRETENESS);
+		};
 	}
 
 	@Override
-	public boolean isConcrete() {
-		return lifter.isConcrete();
-	}
-
-	@Override
-	public ReasoningBuilder transitionsOnly(boolean transitionsOnly) {
-		checkNotConfigured();
-		this.transitionsOnly = transitionsOnly;
-		return this;
-	}
-
-	@Override
-	public boolean isTransitionsOnly() {
-		return transitionsOnly;
+	public ReasoningMode getMode() {
+		return mode;
 	}
 
 	@Override
 	public ReasoningBuilder requiredInterpretations(Collection<Concreteness> requiredInterpretations) {
-		if (isConcrete()) {
-			// Every interpretation is served by the {@code CANDIDATE} one in concrete mode.
+		if (mode != ReasoningMode.FULL) {
+			// The mode determines the interpretations: candidate interpretations are not supported in partial mode,
+			// and every interpretation is served by the {@code CANDIDATE} one in concrete mode.
 			return this;
 		}
 		this.requiredInterpretations = Set.copyOf(requiredInterpretations);
@@ -178,10 +174,6 @@ public class ReasoningBuilderImpl extends AbstractModelAdapterBuilder<ReasoningS
 
 	@Override
 	protected void doConfigure(ModelStoreBuilder storeBuilder) {
-		if (transitionsOnly && !isConcrete()) {
-			// Candidate interpretations are only needed for refining the model into a concrete solution.
-			requiredInterpretations = Set.of(Concreteness.PARTIAL);
-		}
 		storeBuilder.symbols(ReasoningAdapterImpl.NODE_COUNT_SYMBOL);
 		storeBuilder.tryGetAdapter(StateCoderBuilder.class)
 				.ifPresent(stateCoderBuilder -> stateCoderBuilder.exclude(ReasoningAdapterImpl.NODE_COUNT_SYMBOL));
@@ -192,7 +184,7 @@ public class ReasoningBuilderImpl extends AbstractModelAdapterBuilder<ReasoningS
 		storeBuilder.symbols(registeredStorageRefiners.keySet());
 		var queryBuilder = storeBuilder.getAdapter(ModelQueryBuilder.class);
 		queryBuilder.rewriter(queryRewriter);
-		if (!objectives.isEmpty() && !transitionsOnly) {
+		if (!objectives.isEmpty() && mode == ReasoningMode.FULL) {
 			storeBuilder.tryGetAdapter(DesignSpaceExplorationBuilder.class)
 					.ifPresent(dseBuilder -> dseBuilder.objective(Objectives.sum(objectives)));
 		}
@@ -222,7 +214,7 @@ public class ReasoningBuilderImpl extends AbstractModelAdapterBuilder<ReasoningS
 
 	@Override
 	public ReasoningStoreAdapter doBuild(ModelStore store) {
-		return new ReasoningStoreAdapterImpl(store, isConcrete(), requiredInterpretations,
+		return new ReasoningStoreAdapterImpl(store, mode == ReasoningMode.CONCRETE, requiredInterpretations,
 				Collections.unmodifiableMap(symbolInterpreters), Collections.unmodifiableMap(symbolRefiners),
 				getStorageRefiners(store), Collections.unmodifiableList(initializers));
 	}

@@ -13,6 +13,7 @@ import tools.refinery.store.dse.transition.objectives.Criterion;
 import tools.refinery.store.dse.transition.objectives.Objective;
 import tools.refinery.store.model.ModelStoreBuilder;
 import tools.refinery.store.reasoning.ReasoningBuilder;
+import tools.refinery.store.reasoning.ReasoningMode;
 import tools.refinery.store.reasoning.interpretation.PartialInterpretation;
 import tools.refinery.store.reasoning.refinement.PartialInterpretationRefiner;
 import tools.refinery.store.reasoning.refinement.PartialModelInitializer;
@@ -169,13 +170,14 @@ public abstract sealed class PartialSymbolTranslator<A extends AbstractValue<A, 
 		if (initializer != null) {
 			reasoningBuilder.initializer(initializer);
 		}
-		if (reasoningBuilder.isConcrete()) {
+		var mode = reasoningBuilder.getMode();
+		if (mode == ReasoningMode.CONCRETE) {
 			// A concrete model has nothing to refine and cannot become inconsistent through refinement.
 			return;
 		}
 		// Decision rules, acceptance criteria and objectives are only needed to refine the model into a concrete
 		// solution, while exclusion criteria also prune inconsistent states when exploring with transition rules.
-		boolean refinement = !reasoningBuilder.isTransitionsOnly();
+		boolean refinement = mode == ReasoningMode.FULL;
 		storeBuilder.tryGetAdapter(DesignSpaceExplorationBuilder.class).ifPresent(dseBuilder -> {
 			if (refinement) {
 				dseBuilder.transformations(decisionRules);
