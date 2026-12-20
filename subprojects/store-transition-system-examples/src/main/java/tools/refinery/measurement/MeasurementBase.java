@@ -1,7 +1,6 @@
 package tools.refinery.measurement;
 
 import tools.refinery.logic.AbstractValue;
-import tools.refinery.logic.dnf.RelationalQuery;
 import tools.refinery.logic.term.cardinalityinterval.CardinalityIntervals;
 import tools.refinery.logic.term.intinterval.IntInterval;
 import tools.refinery.logic.term.truthvalue.TruthValue;
@@ -15,7 +14,6 @@ import tools.refinery.store.model.Model;
 import tools.refinery.store.model.ModelStore;
 import tools.refinery.store.model.ModelStoreBuilder;
 import tools.refinery.store.query.ModelQueryAdapter;
-import tools.refinery.store.query.ModelQueryBuilder;
 import tools.refinery.store.query.interpreter.QueryInterpreterAdapter;
 import tools.refinery.store.reasoning.ReasoningAdapter;
 import tools.refinery.store.reasoning.ReasoningBuilder;
@@ -58,7 +56,6 @@ public abstract class MeasurementBase implements MeasurementCase {
 	protected Abstraction abstraction;
 	protected int size;
 
-	protected List<RelationalQuery> queries = new ArrayList<>();
 	protected Map<String, MeasuredTransitionRule> measuredTransitionRules = new LinkedHashMap<>();
 
 	protected List<MeasuredTransitionRule.TransitionStats> transitionStats = new ArrayList<>();
@@ -346,7 +343,6 @@ public abstract class MeasurementBase implements MeasurementCase {
 					.saveDesignSpace()
 			);
 		}
-		storeBuilder.getAdapter(ModelQueryBuilder.class).queries(queries);
 		this.store = storeBuilder.build();
 		this.model = store.getAdapter(ReasoningStoreAdapter.class).tryCreateInitialModel(modelSeed).model();
 		this.queryEngine = model.getAdapter(ModelQueryAdapter.class);

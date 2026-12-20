@@ -2,7 +2,6 @@ package tools.refinery.measurement;
 
 
 import tools.refinery.logic.dnf.Query;
-import tools.refinery.logic.dnf.QueryBuilder;
 import tools.refinery.logic.dnf.RelationalQuery;
 import tools.refinery.logic.term.NodeVariable;
 import tools.refinery.logic.term.Variable;
@@ -15,10 +14,8 @@ import tools.refinery.logic.term.truthvalue.TruthValue;
 import tools.refinery.store.dse.transition.Rule;
 import tools.refinery.store.dse.transition.RuleBuilder;
 import tools.refinery.store.reasoning.ReasoningAdapter;
-import tools.refinery.store.reasoning.ReasoningBuilder;
 import tools.refinery.store.reasoning.actions.*;
 import tools.refinery.store.reasoning.literal.Concreteness;
-import tools.refinery.store.reasoning.literal.Modality;
 import tools.refinery.store.reasoning.representation.PartialFunction;
 import tools.refinery.store.reasoning.representation.PartialRelation;
 import tools.refinery.store.reasoning.representation.PartialSymbol;
@@ -302,19 +299,6 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 					.defaultValue(FALSE));
 
 	Metamodel metamodel = metamodelBuilder.build();
-
-	RelationalQuery posLength;
-	RelationalQuery posLengthLifted;
-	RelationalQuery switchMonitored;
-	RelationalQuery switchMonitoredLifted;
-	RelationalQuery routeSensor;
-	RelationalQuery routeSensorLifted;
-	RelationalQuery switchSet;
-	RelationalQuery switchSetLifted;
-	RelationalQuery connectedSegments;
-	RelationalQuery connectedSegmentsLifted;
-	RelationalQuery semaphoreNeighbor;
-	RelationalQuery semaphoreNeighborLifted;
 
 	PartialRelation injectConnectedSegmentsPreconditionPartialRelation = new PartialRelation(
 			"injectConnectedSegments_precondition", 4);
@@ -698,133 +682,12 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 							PartialActionLiterals.modify(active, TRUE, newRoute)
 					)));
 
-	PartialRelation moveTrainToNextRoutePreconditionPartialRelation;
-	TransitionRule moveTrainToNextRoute;
+	PartialRelation moveTrainToNextRoutePreconditionPartialRelation = new PartialRelation(
+			"moveTrainToNextRoute_precondition", 8);
+	TransitionRule moveTrainToNextRoute = new TransitionRule(moveTrainToNextRoutePreconditionPartialRelation,
+			createMoveTrainToNextRouteRule());
 
-	@Override
-	protected String getModelFilePrefix() {
-		return "railway";
-	}
-
-	@Override
-	protected String getDefaultInputFolder() {
-		return "input/models/trainbenchmark";
-	}
-
-	@Override
-	protected String getVisualizationOutputPath() {
-		return "output_visualization/trainbenchmark_" + size + "_modelSeed";
-	}
-
-	@Override
-	protected Metamodel getMetamodel() {
-		return metamodel;
-	}
-
-	@Override
-	protected void configureDomain() {
-		posLength = Query.of("posLength", (builder, segment) -> builder
-				.clause(
-						segmentClass.call(segment),
-						partialCheck(AbstractDomainTerms.lessEq(
-								IntIntervalDomain.INSTANCE,
-								length.call(Concreteness.PARTIAL, segment),
-								IntIntervalTerms.constant(IntInterval.ZERO)
-						))
-				));
-
-		switchMonitored = Query.of("switchMonitored", (builder, sw) -> builder
-				.clause(
-						switchClass.call(sw),
-						not(monitoredBy.call(sw, Variable.of()))
-				));
-
-		routeSensor = Query.of("routeSensor", (builder, route, sensor, swP, sw) -> builder
-				.clause(
-						routeClass.call(route),
-						sensorClass.call(sensor),
-						monitoredBy.call(sw, sensor),
-						target.call(swP, sw),
-						follows.call(route, swP),
-						not(requires.call(route, sensor)
-						)));
-
-		switchSet = Query.of("switchSet", (builder, semaphore, route, swP, sw) -> builder
-				.clause((GO, swCurrentPosition, swpPosition) -> List.of(
-						switchClass.call(sw),
-						positionEnum.call(swCurrentPosition),
-						positionEnum.call(swpPosition),
-						GO.isConstant(this.SIGNAL_GO),
-
-						active.call(route),
-						entry.call(route, semaphore),
-						follows.call(route, swP),
-						target.call(swP, sw),
-
-						signal.call(semaphore, GO),
-						position.call(swP, swpPosition),
-						currentPosition.call(sw, swCurrentPosition),
-						swCurrentPosition.notEquivalent(swpPosition)
-				)));
-
-		semaphoreNeighbor = Query.of("semaphoreNeighbor", (builder, route1, route2) -> builder
-				.clause((semaphore, sensor1, sensor2, te1, te2) -> List.of(
-						exit.call(route1, semaphore),
-						requires.call(route1, sensor1),
-						monitoredBy.call(te1, sensor1),
-						connectsTo.call(te1, te2),
-						monitoredBy.call(te2, sensor2),
-						requires.call(route2, sensor2),
-						not(entry.call(route2, semaphore)),
-						route1.notEquivalent(route2)
-				)));
-
-		QueryBuilder queryBuilder = Query.builder("connectedSegments");
-		NodeVariable parameterSensor = queryBuilder.parameter("sensor");
-		NodeVariable parameterSegment1 = queryBuilder.parameter("segment1");
-		NodeVariable parameterSegment2 = queryBuilder.parameter("segment2");
-		NodeVariable parameterSegment3 = queryBuilder.parameter("segment3");
-		NodeVariable parameterSegment4 = queryBuilder.parameter("segment4");
-		NodeVariable parameterSegment5 = queryBuilder.parameter("segment5");
-		NodeVariable parameterSegment6 = queryBuilder.parameter("segment6");
-		queryBuilder.clause(
-				segmentClass.call(parameterSegment1),
-				segmentClass.call(parameterSegment2),
-				segmentClass.call(parameterSegment3),
-				segmentClass.call(parameterSegment4),
-				segmentClass.call(parameterSegment5),
-				segmentClass.call(parameterSegment6),
-				connectsTo.call(parameterSegment1, parameterSegment2),
-				connectsTo.call(parameterSegment2, parameterSegment3),
-				connectsTo.call(parameterSegment3, parameterSegment4),
-				connectsTo.call(parameterSegment4, parameterSegment5),
-				connectsTo.call(parameterSegment5, parameterSegment6),
-				monitoredBy.call(parameterSegment1, parameterSensor),
-				monitoredBy.call(parameterSegment2, parameterSensor),
-				monitoredBy.call(parameterSegment3, parameterSensor),
-				monitoredBy.call(parameterSegment4, parameterSensor),
-				monitoredBy.call(parameterSegment5, parameterSensor),
-				monitoredBy.call(parameterSegment6, parameterSensor),
-				parameterSegment1.notEquivalent(parameterSegment2),
-				parameterSegment1.notEquivalent(parameterSegment3),
-				parameterSegment1.notEquivalent(parameterSegment4),
-				parameterSegment1.notEquivalent(parameterSegment5),
-				parameterSegment1.notEquivalent(parameterSegment6),
-				parameterSegment2.notEquivalent(parameterSegment3),
-				parameterSegment2.notEquivalent(parameterSegment4),
-				parameterSegment2.notEquivalent(parameterSegment5),
-				parameterSegment2.notEquivalent(parameterSegment6),
-				parameterSegment3.notEquivalent(parameterSegment4),
-				parameterSegment3.notEquivalent(parameterSegment5),
-				parameterSegment3.notEquivalent(parameterSegment6),
-				parameterSegment4.notEquivalent(parameterSegment5),
-				parameterSegment4.notEquivalent(parameterSegment6),
-				parameterSegment5.notEquivalent(parameterSegment6)
-		);
-		connectedSegments = queryBuilder.build();
-
-		moveTrainToNextRoutePreconditionPartialRelation = new PartialRelation("moveTrainToNextRoute_precondition", 8);
-
+	private Rule createMoveTrainToNextRouteRule() {
 		RuleBuilder moveTrainToNextRouteRuleBuilder = Rule.builder("moveTrainToNextRoute");
 		NodeVariable parameterTrain = moveTrainToNextRouteRuleBuilder.parameter("train");
 		NodeVariable parameterFrom = moveTrainToNextRouteRuleBuilder.parameter("from");
@@ -835,7 +698,7 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 		NodeVariable parameterGO = moveTrainToNextRouteRuleBuilder.parameter("GO");
 		NodeVariable parameterSTOP = moveTrainToNextRouteRuleBuilder.parameter("STOP");
 
-		moveTrainToNextRouteRuleBuilder
+		return moveTrainToNextRouteRuleBuilder
 				.clause((newRoute, oldEntry) -> List.of(
 						parameterGO.isConstant(this.SIGNAL_GO),
 						parameterSTOP.isConstant(this.SIGNAL_STOP),
@@ -862,30 +725,34 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 						PartialActionLiterals.modify(signal, TRUE, parameterOldSemaphore, parameterGO),
 						PartialActionLiterals.modify(signal, FALSE, parameterNewSemaphore, parameterGO),
 						PartialActionLiterals.modify(signal, TRUE, parameterNewSemaphore, parameterSTOP)
-				);
+				)
+				.build();
+	}
 
-		var moveTrainToNextRouteRule = moveTrainToNextRouteRuleBuilder.build();
+	@Override
+	protected String getModelFilePrefix() {
+		return "railway";
+	}
 
-		moveTrainToNextRoute = new TransitionRule(moveTrainToNextRoutePreconditionPartialRelation,
-				moveTrainToNextRouteRule);
+	@Override
+	protected String getDefaultInputFolder() {
+		return "input/models/trainbenchmark";
+	}
 
+	@Override
+	protected String getVisualizationOutputPath() {
+		return "output_visualization/trainbenchmark_" + size + "_modelSeed";
+	}
+
+	@Override
+	protected Metamodel getMetamodel() {
+		return metamodel;
+	}
+
+	@Override
+	protected void configureDomain() {
 		storeBuilder = storeBuilder.with(new BasePredicateTranslator(active, List.of(routeClass), Set.of(), UNKNOWN,
 				new ConcretizationSettings(true, true)));
-		var reasoningBuilder = storeBuilder.getAdapter(ReasoningBuilder.class);
-
-		posLengthLifted = reasoningBuilder.lift(Modality.MUST, Concreteness.PARTIAL, posLength);
-		switchMonitoredLifted = reasoningBuilder.lift(Modality.MUST, Concreteness.PARTIAL, switchMonitored);
-		routeSensorLifted = reasoningBuilder.lift(Modality.MUST, Concreteness.PARTIAL, routeSensor);
-		switchSetLifted = reasoningBuilder.lift(Modality.MUST, Concreteness.PARTIAL, switchSet);
-		semaphoreNeighborLifted = reasoningBuilder.lift(Modality.MUST, Concreteness.PARTIAL, semaphoreNeighbor);
-		connectedSegmentsLifted = reasoningBuilder.lift(Modality.MUST, Concreteness.PARTIAL, connectedSegments);
-
-		queries.add(posLengthLifted);
-		queries.add(switchMonitoredLifted);
-		queries.add(routeSensorLifted);
-		queries.add(switchSetLifted);
-		queries.add(semaphoreNeighborLifted);
-		queries.add(connectedSegmentsLifted);
 	}
 
 	@Override
