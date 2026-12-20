@@ -36,6 +36,7 @@ public class MeasureTransitionCommand implements Command {
 	private int warmupSize = 0;
 	private int steps = 1;
 	private int size = 2;
+	private long seed = 1;
 
 	private String outputFolder;
 	private MeasurementDomain domain;
@@ -52,6 +53,7 @@ public class MeasureTransitionCommand implements Command {
 			"reasoningMode",
 			"size",
 			"steps",
+			"seed",
 			"actualSteps",
 			"iteration",
 			"initializationTime",
@@ -67,6 +69,7 @@ public class MeasureTransitionCommand implements Command {
 			"reasoningMode",
 			"size",
 			"steps",
+			"seed",
 			"actualSteps",
 			"iteration",
 			"transitionName",
@@ -101,6 +104,12 @@ public class MeasureTransitionCommand implements Command {
 	@Parameter(names = {"-size", "-s"}, description = "The size of the model (default: 2)")
 	public void setSize(int size) {
 		this.size = size;
+	}
+
+	@Parameter(names = {"-seed", "-rs"}, description = "Seed of the random choices of the scenario; every run " +
+			"uses it (default: 1)")
+	public void setSeed(long seed) {
+		this.seed = seed;
 	}
 
 	@Parameter(names = {"-domain", "-d"}, description = "The measurement domain")
@@ -157,11 +166,11 @@ public class MeasureTransitionCommand implements Command {
 		}
 		String timestamp = LocalDateTime.now().format(formatter);
 
-		var config = new RunConfiguration(domain, scenario, abstraction, reasoningMode, size, steps, runs);
+		var config = new RunConfiguration(domain, scenario, abstraction, reasoningMode, size, steps, seed, runs);
 		// Warm up on the measured configuration itself (by default also at the measured size), so that the JIT
 		// compiles the same code paths with the same profile as in the measured iterations.
 		var warmupConfig = new RunConfiguration(domain, scenario, abstraction, reasoningMode,
-				warmupSize > 0 ? warmupSize : size, steps, 1);
+				warmupSize > 0 ? warmupSize : size, steps, seed, 1);
 
 		String csvPathInitializationWarmup = outputFolder + "/measurement_warmup_" + VERSION + "_" + timestamp +
 				"_init.csv";
@@ -182,13 +191,13 @@ public class MeasureTransitionCommand implements Command {
 		var warmupStart = System.currentTimeMillis();
 		for (int i = 0; i < warmupIterations ||
 				System.currentTimeMillis() - warmupStart < TimeUnit.SECONDS.toMillis(warmupTime); i++) {
-			var result = runMeasurement(warmupConfig, i);
+			var result = runMeasurement(warmupConfig);
 			printInitializationToCsv(i, result, MeasurementType.WARMUP, csvPathInitializationWarmup);
 			printInitializationToConsole(i, result, MeasurementType.WARMUP);
 			printTransitionsToCsv(i, result, MeasurementType.WARMUP, csvPathTransitionsWarmup);
 		}
 		for (int i = 0; i < config.runs(); i++) {
-			var result = runMeasurement(config, i);
+			var result = runMeasurement(config);
 			printInitializationToCsv(i, result, MeasurementType.MEASUREMENT, csvPathInitialization);
 			printInitializationToConsole(i, result, MeasurementType.MEASUREMENT);
 			printTransitionsToCsv(i, result, MeasurementType.MEASUREMENT, csvPathTransitions);
@@ -215,7 +224,7 @@ public class MeasureTransitionCommand implements Command {
 		return used;
 	}
 
-	private MeasurementResult runMeasurement(RunConfiguration config, int randomSeed) throws IOException {
+	private MeasurementResult runMeasurement(RunConfiguration config) throws IOException {
 		var heapUsedBeforeRun = heapUsedAfterGc();
 		System.out.printf("Heap in use after GC before run: %d MiB%n", heapUsedBeforeRun / (1024 * 1024));
 		var timestamp = LocalDateTime.now().format(formatter);
@@ -223,6 +232,7 @@ public class MeasureTransitionCommand implements Command {
 			case STATECHART -> new StatechartMeasurement();
 			case TRAINBENCHMARK -> new TrainBenchmarkMeasurement();
 		};
+		measurement.setRandomSeed(config.seed());
 		// Load the model
 		measurement.init(config.size(), config.scenario(), config.abstraction(), config.reasoningMode(),
 				false);
@@ -284,6 +294,7 @@ public class MeasureTransitionCommand implements Command {
 						config.reasoningMode().name(),
 						String.valueOf(config.size()),
 						String.valueOf(config.steps()),
+						String.valueOf(config.seed()),
 						String.valueOf(result.actualSteps()),
 						String.valueOf(iteration),
 						String.valueOf(result.initializationTime()),
@@ -304,6 +315,7 @@ public class MeasureTransitionCommand implements Command {
 						config.reasoningMode().name(),
 						String.valueOf(config.size()),
 						String.valueOf(config.steps()),
+						String.valueOf(config.seed()),
 						String.valueOf(result.actualSteps()),
 						String.valueOf(iteration),
 						stats.transitionName(),

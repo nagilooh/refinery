@@ -59,7 +59,7 @@ public abstract class MeasurementBase implements MeasurementCase {
 	protected int size;
 
 	protected List<RelationalQuery> queries = new ArrayList<>();
-	protected Map<String, MeasuredTransitionRule> measuredTransitionRules = new HashMap<>();
+	protected Map<String, MeasuredTransitionRule> measuredTransitionRules = new LinkedHashMap<>();
 
 	protected List<MeasuredTransitionRule.TransitionStats> transitionStats = new ArrayList<>();
 	protected long initStartTime;
@@ -81,7 +81,8 @@ public abstract class MeasurementBase implements MeasurementCase {
     protected TransitionSystemAdapter tsAdapter;
 	protected ModelSeed modelSeed;
     protected Model model;
-    protected final Random random = new Random(1);
+    protected long randomSeed = 1;
+    protected Random random;
     protected Version currentVersion;
     protected ModelVisualizerAdapter modelVisualizerAdapter;
     protected StateSpaceStore stateSpaceStore;
@@ -97,6 +98,10 @@ public abstract class MeasurementBase implements MeasurementCase {
 					abstraction.name().toLowerCase());
 		}
 		this.reasoningMode = reasoningMode;
+	}
+
+	public void setRandomSeed(long randomSeed) {
+		this.randomSeed = randomSeed;
 	}
 
 	protected String inputFolder;
@@ -197,6 +202,7 @@ public abstract class MeasurementBase implements MeasurementCase {
 	public void init(int size, MeasurementScenario scenario, Abstraction abstraction, ReasoningMode reasoningMode,
 					 boolean visualize) {
 		this.visualize = visualize;
+		this.random = new Random(randomSeed);
 		this.scenario = scenario;
 		this.abstraction = abstraction;
 		this.size = size;
@@ -389,6 +395,7 @@ public abstract class MeasurementBase implements MeasurementCase {
 				if (tuples.isEmpty()) {
 					continue;
 				}
+				tuples.sort(null);
 				fireAndRecord(new Activation(transition, tuples.get(random.nextInt(tuples.size()))));
 			}
 		}

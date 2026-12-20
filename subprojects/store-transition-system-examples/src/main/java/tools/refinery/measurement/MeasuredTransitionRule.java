@@ -139,6 +139,7 @@ public record MeasuredTransitionRule(Transition transition, TransitionType trans
 			}
 			activations.add(activation);
 		}
+		activations.sort(null);
 		return activations;
 	}
 

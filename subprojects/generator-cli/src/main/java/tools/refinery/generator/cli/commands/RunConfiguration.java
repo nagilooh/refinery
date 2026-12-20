@@ -12,5 +12,6 @@ public record RunConfiguration(
 		ReasoningMode reasoningMode,
 		int size,
 		int steps,
+		long seed,
 		int runs) {
 }

@@ -6,6 +6,8 @@ import java.io.IOException;
 import java.util.List;
 
 public interface MeasurementCase {
+	void setRandomSeed(long randomSeed);
+
 	void init(int size, MeasurementScenario scenario, Abstraction abstraction, ReasoningMode reasoningMode,
 			  boolean visualize) throws IOException;
 	void finish();
