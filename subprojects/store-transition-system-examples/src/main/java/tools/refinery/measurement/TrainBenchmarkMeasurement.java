@@ -46,6 +46,7 @@ import tools.refinery.store.tuple.Tuple;
 import java.io.File;
 import java.math.BigInteger;
 import java.util.*;
+import java.util.function.Predicate;
 import java.util.stream.IntStream;
 
 import static tools.refinery.logic.literal.Literals.not;
@@ -1527,14 +1528,13 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 	private static final int MAX_MOVES_PER_STEP = 10;
 
 	/**
-	 * The route structure of the loaded model, read from the model seed. None of it is made uncertain by the
-	 * abstraction, except {@code connectsTo}, which keeps its uncertain candidates here.
+	 * The route structure of the loaded model, read from the model seed. The abstraction makes none of it uncertain.
+	 * The driver uses it only to make its random choices. Which tuples a rule may fire on comes from the rule's
+	 * activations.
 	 */
 	private record RouteTopology(List<Integer> routes, Map<Integer, Integer> next, Map<Integer, Integer> entrySemaphore,
-								 Map<Integer, Integer> exitSemaphore, Map<Integer, Integer> exitSegment,
-								 Map<Integer, List<Integer>> switchPositions, Map<Integer, Integer> switchOf,
-								 Map<Integer, Integer> requiredPosition, Map<Integer, List<Integer>> successors,
-								 Map<Integer, List<Integer>> predecessors) {
+								 Map<Integer, Integer> exitSegment, Map<Integer, List<Integer>> switchPositions,
+								 Map<Integer, Integer> switchOf, Map<Integer, Integer> requiredPosition) {
 	}
 
 	private RouteTopology readRouteTopology() {
@@ -1579,18 +1579,8 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 				requiredPosition.put(tuple.get(0), tuple.get(1));
 			}
 		});
-		var successors = new HashMap<Integer, List<Integer>>();
-		var predecessors = new HashMap<Integer, List<Integer>>();
-		connectsToMap.forEach((tuple, value) -> {
-			if (value.may()) {
-				successors.computeIfAbsent(tuple.get(0), _ -> new ArrayList<>()).add(tuple.get(1));
-				predecessors.computeIfAbsent(tuple.get(1), _ -> new ArrayList<>()).add(tuple.get(0));
-			}
-		});
-		successors.values().forEach(Collections::sort);
-		predecessors.values().forEach(Collections::sort);
-		return new RouteTopology(routes, next, entrySemaphore, exitSemaphore, exitSegment, switchPositions, switchOf,
-				requiredPosition, successors, predecessors);
+		return new RouteTopology(routes, next, entrySemaphore, exitSegment, switchPositions, switchOf,
+				requiredPosition);
 	}
 
 	private static Map<Integer, Integer> certainFunction(Map<Tuple, TruthValue> relation) {
@@ -1627,6 +1617,22 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 				activations.add(candidate);
 			}
 		}
+		return activations;
+	}
+
+	/**
+	 * The current activations of a rule that match a filter, in a fixed order.
+	 */
+	private List<Tuple> currentActivations(String ruleName, Predicate<Tuple> filter) {
+		var activations = new ArrayList<Tuple>();
+		var cursor = measuredTransitionRules.get(ruleName).getAllActivations().getAll();
+		while (cursor.move()) {
+			var activation = cursor.getKey();
+			if (Boolean.TRUE.equals(cursor.getValue()) && filter.test(activation)) {
+				activations.add(activation);
+			}
+		}
+		activations.sort(null);
 		return activations;
 	}
 
@@ -1699,18 +1705,9 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 					"route " + route);
 			fireSimulationStep("activateRoute", activateRoute);
 
-			var entrySemaphore = topology.entrySemaphore().get(route);
-			var placements = new ArrayList<Tuple>();
-			for (int beforeExit : topology.predecessors().getOrDefault(topology.exitSegment().get(route), List.of())) {
-				for (int segment : topology.predecessors().getOrDefault(beforeExit, List.of())) {
-					var placement = Tuple.of(route, segment, entrySemaphore, SIGNAL_GO, SIGNAL_STOP);
-					if (!placements.contains(placement)) {
-						placements.add(placement);
-					}
-				}
-			}
+			// (route, segment, entrySemaphore, GO, STOP): the rule offers the segments 2 elements before the exit.
 			var placement = pickActivation("placeTrainOnRoute", currentActivations("placeTrainOnRoute",
-					placements), "route " + route);
+					activation -> activation.get(0) == route), "route " + route);
 			fireSimulationStep("placeTrainOnRoute", placement);
 			int segment = placement.get(1);
 			var train = new SimulatedTrain(route, findNewTrain(trainIds, segment), segment);
@@ -1742,11 +1739,11 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 			int moves = 0;
 			var path = new ArrayList<>(List.of(train.location));
 			while (true) {
-				var moveCandidates = new ArrayList<Tuple>();
-				for (int to : topology.successors().getOrDefault(train.location, List.of())) {
-					moveCandidates.add(Tuple.of(train.id, train.location, to));
-				}
-				var moveActivations = currentActivations("moveTrainOnRoute", moveCandidates);
+				// (train, from, to)
+				int trainId = train.id;
+				int from = train.location;
+				var moveActivations = currentActivations("moveTrainOnRoute",
+						activation -> activation.get(0) == trainId && activation.get(1) == from);
 				if (moveActivations.isEmpty()) {
 					break;
 				}
@@ -1795,26 +1792,25 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 			firings.merge("activateNextRoute", 1, Integer::sum);
 
 			// 4. Repair every switch of the next route that may be out of place.
+			// (sw, swP, currentPosition, requiredPosition). An earlier repair can disable a later one (two uncertain
+			// current positions of one switch), so each is checked again right before it fires.
+			var nextRouteSwitchPositions = new HashSet<>(nextSwitchPositions);
+			var repairs = currentActivations("repairSwitchSet",
+					activation -> nextRouteSwitchPositions.contains(activation.get(1)));
 			var thrownRepaired = false;
-			for (int switchPosition : nextSwitchPositions) {
-				int sw = topology.switchOf().get(switchPosition);
-				int requiredPosition = topology.requiredPosition().get(switchPosition);
-				for (int current : positions) {
-					if (current == requiredPosition) {
-						continue;
-					}
-					var repair = Tuple.of(sw, switchPosition, current, requiredPosition);
-					if (hasActivation("repairSwitchSet", repair)) {
-						firingContext = stepContext.withTag(sw == thrownSwitch ? "thrown" : "uncertain");
-						fireSimulationStep("repairSwitchSet", repair);
-						firingContext = stepContext;
-						firings.merge("repairSwitchSet", 1, Integer::sum);
-						if (sw == thrownSwitch) {
-							thrownRepaired = true;
-						} else {
-							uncertainRepairs++;
-						}
-					}
+			for (var repair : repairs) {
+				if (!hasActivation("repairSwitchSet", repair)) {
+					continue;
+				}
+				int sw = repair.get(0);
+				firingContext = stepContext.withTag(sw == thrownSwitch ? "thrown" : "uncertain");
+				fireSimulationStep("repairSwitchSet", repair);
+				firingContext = stepContext;
+				firings.merge("repairSwitchSet", 1, Integer::sum);
+				if (sw == thrownSwitch) {
+					thrownRepaired = true;
+				} else {
+					uncertainRepairs++;
 				}
 			}
 			if (!thrownRepaired) {
@@ -1822,11 +1818,15 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 			}
 
 			// 5. Enter the next route.
-			var crossing = Tuple.of(train.id, train.location, topology.exitSegment().get(route), route,
-					topology.entrySemaphore().get(route), topology.exitSemaphore().get(route), SIGNAL_GO,
-					SIGNAL_STOP);
-			pickActivation("moveTrainToNextRoute", currentActivations("moveTrainToNextRoute", List.of(crossing)),
+			// (train, from, to, oldRoute, oldSemaphore, newSemaphore, GO, STOP)
+			int crossingTrain = train.id;
+			int crossingFrom = train.location;
+			var crossing = pickActivation("moveTrainToNextRoute", currentActivations("moveTrainToNextRoute",
+					activation -> activation.get(0) == crossingTrain && activation.get(1) == crossingFrom),
 					"train " + train.id);
+			if (crossing.get(2) != topology.exitSegment().get(route) || crossing.get(3) != route) {
+				throw new IllegalStateException("Train " + train.id + " would leave route " + route + " by " + crossing);
+			}
 			fireSimulationStep("moveTrainToNextRoute", crossing);
 			firings.merge("moveTrainToNextRoute", 1, Integer::sum);
 			train.location = crossing.get(2);
