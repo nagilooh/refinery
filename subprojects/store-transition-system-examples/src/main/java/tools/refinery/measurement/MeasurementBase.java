@@ -15,6 +15,7 @@ import tools.refinery.store.query.ModelQueryBuilder;
 import tools.refinery.store.query.resultset.ResultSet;
 import tools.refinery.store.reasoning.ReasoningAdapter;
 import tools.refinery.store.reasoning.ReasoningBuilder;
+import tools.refinery.store.reasoning.ReasoningMode;
 import tools.refinery.store.reasoning.ReasoningStoreAdapter;
 import tools.refinery.store.reasoning.seed.ModelSeed;
 import tools.refinery.store.representation.Symbol;
@@ -75,15 +76,15 @@ public abstract class MeasurementBase implements MeasurementCase {
     protected StateCoderAdapter stateCoderAdapter;
 	protected ModelStoreBuilder storeBuilder = ModelStore.builder();
 	protected String visualizationOutputPath = "output";
-	protected boolean concreteReasoning = false;
-	protected boolean transitionsOnly = false;
+	protected ReasoningMode reasoningMode = ReasoningMode.FULL;
 
-	public void setConcreteReasoning(boolean concreteReasoning) {
-		this.concreteReasoning = concreteReasoning;
-	}
 
-	public void setTransitionsOnly(boolean transitionsOnly) {
-		this.transitionsOnly = transitionsOnly;
+	public void setReasoningMode(ReasoningMode reasoningMode) {
+		if (reasoningMode == ReasoningMode.CONCRETE && abstraction != null && !abstraction.isConcrete()) {
+			throw new IllegalArgumentException("Concrete reasoning needs the concrete abstraction, but got " +
+					abstraction.name().toLowerCase());
+		}
+		this.reasoningMode = reasoningMode;
 	}
 
 	protected String inputFolder;
@@ -97,8 +98,7 @@ public abstract class MeasurementBase implements MeasurementCase {
 	}
 
 	protected ReasoningBuilder createReasoningBuilder() {
-		var builder = concreteReasoning ? ReasoningAdapter.concreteBuilder() : ReasoningAdapter.builder();
-		return builder.transitionsOnly(transitionsOnly);
+		return ReasoningAdapter.builder(reasoningMode);
 	}
 
 	protected void init() {

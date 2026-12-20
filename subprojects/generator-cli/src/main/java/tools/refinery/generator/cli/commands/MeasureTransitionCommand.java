@@ -11,6 +11,7 @@ import com.google.inject.Injector;
 import tools.refinery.generator.cli.RefineryCli;
 import tools.refinery.language.ProblemStandaloneSetup;
 import tools.refinery.measurement.*;
+import tools.refinery.store.reasoning.ReasoningMode;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -42,8 +43,7 @@ public class MeasureTransitionCommand implements Command {
 	private MeasurementDomain domain;
 	private MeasurementScenario scenario;
 	private Abstraction abstraction;
-	private boolean concreteReasoning = false;
-	private boolean transitionsOnly = false;
+	private ReasoningMode reasoningMode = ReasoningMode.FULL;
 
 	private Injector injector;
 
@@ -53,8 +53,7 @@ public class MeasureTransitionCommand implements Command {
 			"domain",
 			"scenario",
 			"abstraction",
-			"concreteReasoning",
-			"transitionsOnly",
+			"reasoningMode",
 			"size",
 			"steps",
 			"actualSteps",
@@ -69,8 +68,7 @@ public class MeasureTransitionCommand implements Command {
 			"domain",
 			"scenario",
 			"abstraction",
-			"concreteReasoning",
-			"transitionsOnly",
+			"reasoningMode",
 			"size",
 			"steps",
 			"actualSteps",
@@ -124,16 +122,10 @@ public class MeasureTransitionCommand implements Command {
 		this.abstraction = Abstraction.valueOf(abstraction.toUpperCase());
 	}
 
-	@Parameter(names = {"-concretereasoning", "-cr"}, arity = 1, description = "Use concrete reasoning (true/false; " +
-			"default: false)")
-	public void setConcreteReasoning(boolean concreteReasoning) {
-		this.concreteReasoning = concreteReasoning;
-	}
-
-	@Parameter(names = {"-transitionsonly", "-to"}, arity = 1, description = "Build the reasoning adapter with " +
-			"transitionsOnly (true/false; default: false)")
-	public void setTransitionsOnly(boolean transitionsOnly) {
-		this.transitionsOnly = transitionsOnly;
+	@Parameter(names = {"-reasoning", "-rm"}, description = "The reasoning mode: full, partial or concrete " +
+			"(default: full). Concrete is only allowed with the concrete abstraction")
+	public void setReasoningMode(String reasoningMode) {
+		this.reasoningMode = ReasoningMode.valueOf(reasoningMode.toUpperCase());
 	}
 
 	@Parameter(names = {"-warmuptime", "-w"}, description = "Minimum warmup time in seconds, on top of the minimum " +
@@ -161,20 +153,19 @@ public class MeasureTransitionCommand implements Command {
 
 	@Override
 	public int run() throws IOException {
-		if (concreteReasoning && !abstraction.isConcrete()) {
+		if (reasoningMode == ReasoningMode.CONCRETE && !abstraction.isConcrete()) {
 			// Concrete reasoning reads every UNKNOWN value as its candidate value (mostly FALSE), so it would
 			// measure one guessed concretization of the abstract model instead of the abstract model itself.
-			throw new IllegalArgumentException("Concrete reasoning (-cr true) needs the concrete abstraction, but " +
-					"got " + abstraction.name().toLowerCase());
+			throw new IllegalArgumentException("Concrete reasoning (-reasoning concrete) needs the concrete " +
+					"abstraction, but got " + abstraction.name().toLowerCase());
 		}
 		String timestamp = LocalDateTime.now().format(formatter);
 		injector = new ProblemStandaloneSetup().createInjectorAndDoEMFRegistration();
 
-		var config = new RunConfiguration(domain, scenario, abstraction, concreteReasoning, transitionsOnly, size,
-				steps, runs);
+		var config = new RunConfiguration(domain, scenario, abstraction, reasoningMode, size, steps, runs);
 		// Warm up on the measured configuration itself (by default also at the measured size), so that the JIT
 		// compiles the same code paths with the same profile as in the measured iterations.
-		var warmupConfig = new RunConfiguration(domain, scenario, abstraction, concreteReasoning, transitionsOnly,
+		var warmupConfig = new RunConfiguration(domain, scenario, abstraction, reasoningMode,
 				warmupSize > 0 ? warmupSize : size, steps, 1);
 
 		String csvPathInitializationWarmup = outputFolder + "/measurement_warmup_" + VERSION + "_" + timestamp +
@@ -255,8 +246,8 @@ public class MeasureTransitionCommand implements Command {
 			default -> throw new IllegalArgumentException("Unknown domain: " + config.domain());
 		}
 		// Load the model
-		measurement.init(config.size(), config.scenario(), config.abstraction(), config.concreteReasoning(),
-				config.transitionsOnly(), false);
+		measurement.init(config.size(), config.scenario(), config.abstraction(), config.reasoningMode(),
+				false);
 		var loadingTime = measurement.getInitTime();
 
 		// Run the transformation + recheck loop
@@ -316,8 +307,7 @@ public class MeasureTransitionCommand implements Command {
 						config.domain().name(),
 						config.scenario().name(),
 						config.abstraction().name(),
-						String.valueOf(config.concreteReasoning()),
-						String.valueOf(config.transitionsOnly()),
+						config.reasoningMode().name(),
 						String.valueOf(config.size()),
 						String.valueOf(config.steps()),
 						String.valueOf(result.actualSteps()),
@@ -337,8 +327,7 @@ public class MeasureTransitionCommand implements Command {
 						config.domain().name(),
 						config.scenario().name(),
 						config.abstraction().name(),
-						String.valueOf(config.concreteReasoning()),
-						String.valueOf(config.transitionsOnly()),
+						config.reasoningMode().name(),
 						String.valueOf(config.size()),
 						String.valueOf(config.steps()),
 						String.valueOf(result.actualSteps()),

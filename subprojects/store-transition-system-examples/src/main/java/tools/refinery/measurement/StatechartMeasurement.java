@@ -1,5 +1,7 @@
 package tools.refinery.measurement;
 
+import tools.refinery.store.reasoning.ReasoningMode;
+
 import tools.refinery.logic.term.Variable;
 import tools.refinery.logic.term.cardinalityinterval.CardinalityIntervals;
 import tools.refinery.logic.term.truthvalue.TruthValue;
@@ -191,14 +193,13 @@ public class StatechartMeasurement extends MeasurementBase {
 
 	ModelSeed.Builder modelSeedBuilder;
 
-	public void init(int size, MeasurementScenario scenario, Abstraction abstraction, boolean concreteReasoning,
-					 boolean transitionsOnly, boolean visualize) {
+	public void init(int size, MeasurementScenario scenario, Abstraction abstraction, ReasoningMode reasoningMode,
+					 boolean visualize) {
 		this.visualize = visualize;
 		this.scenario = scenario;
 		this.abstraction = abstraction;
 		this.size = size;
-		setConcreteReasoning(concreteReasoning);
-		setTransitionsOnly(transitionsOnly);
+		setReasoningMode(reasoningMode);
 
 		if (visualize) {
 			visualizationOutputPath = "output_visualization/statechart_abstraction_test" + size;

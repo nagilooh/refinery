@@ -1,5 +1,7 @@
 package tools.refinery.measurement;
 
+import tools.refinery.store.reasoning.ReasoningMode;
+
 import tools.refinery.logic.dnf.Query;
 import tools.refinery.logic.dnf.QueryBuilder;
 import tools.refinery.logic.dnf.RelationalQuery;
@@ -733,14 +735,13 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 
 	Criterion acceptanceCriterion = _ -> () -> false;
 
-	public void init(int size, MeasurementScenario scenario, Abstraction abstraction, boolean concreteReasoning,
-					 boolean transitionsOnly, boolean visualize) {
+	public void init(int size, MeasurementScenario scenario, Abstraction abstraction, ReasoningMode reasoningMode,
+					 boolean visualize) {
 		this.visualize = visualize;
 		this.scenario = scenario;
 		this.abstraction = abstraction;
 		this.size = size;
-		setConcreteReasoning(concreteReasoning);
-		setTransitionsOnly(transitionsOnly);
+		setReasoningMode(reasoningMode);
 
 		if (visualize) {
 			visualizationOutputPath = "output_visualization/trainbenchmark_" + size + "_modelSeed";

@@ -28,6 +28,10 @@ def abstraction_option(abstraction: str) -> str:
     return abstraction if abstraction == "concrete" else "abstract_" + abstraction[len("abstract"):]
 
 
+def reasoning_modes(abstraction: str) -> list[str]:
+    return ["full", "partial", "concrete"] if abstraction == "concrete" else ["full", "partial"]
+
+
 @dataclass
 class Configuration:
     folder: Path
@@ -115,7 +119,7 @@ def write_sets(configurations: list[Configuration]) -> dict[str, str]:
             (configuration.domain, configuration.scenario, configuration.abstraction)
         ].append(configuration)
 
-    set_files = {}
+    set_files: dict[tuple[str, str, str], str] = {}
     for (domain, scenario, abstraction), group in sorted(
         grouped.items(),
         key=lambda item: (
@@ -132,7 +136,7 @@ def write_sets(configurations: list[Configuration]) -> dict[str, str]:
             for config in group
         ]
         write_if_changed(INPUT_DIR / set_name, "\n".join(lines) + "\n")
-        set_files[f"{domain}-{scenario}-{abstraction}"] = set_name
+        set_files[(domain, scenario, abstraction)] = set_name
 
     for domain, scenario, abstraction in grouped:
         if scenario == "simulate":
@@ -143,33 +147,27 @@ def write_sets(configurations: list[Configuration]) -> dict[str, str]:
     return set_files
 
 
-def write_benchmark_xml(set_files: dict[str, str]) -> None:
+def write_benchmark_xml(set_files: dict[tuple[str, str, str], str]) -> int:
     run_definitions = []
 
-    def run_sort_key(name: str) -> tuple[str, int, int]:
-        domain, scenario, abstraction = name.rsplit("-", 2)
-        return (
-            domain,
-            SCENARIO_ORDER[scenario],
-            abstraction_order(abstraction),
-        )
-
-    for run_name in sorted(
+    for domain, scenario, abstraction in sorted(
         set_files,
-        key=run_sort_key,
+        key=lambda key: (key[0], SCENARIO_ORDER[key[1]], abstraction_order(key[2])),
     ):
-        domain, scenario, abstraction = run_name.rsplit("-", 2)
-        set_name = set_files[run_name]
-        run_definitions.append(
-            f'''  <rundefinition name="{run_name}">
+        set_name = set_files[(domain, scenario, abstraction)]
+        for reasoning_mode in reasoning_modes(abstraction):
+            run_name = f"{domain}-{scenario}-{abstraction}-{reasoning_mode}"
+            run_definitions.append(
+                f'''  <rundefinition name="{run_name}">
     <option name="-domain">{domain}</option>
     <option name="-scenario">{scenario}</option>
     <option name="-abstraction">{abstraction_option(abstraction)}</option>
+    <option name="-reasoning">{reasoning_mode}</option>
     <tasks name="{run_name}">
       <includesfile>../input/{set_name}</includesfile>
     </tasks>
   </rundefinition>'''
-        )
+            )
 
     contents = f'''<?xml version="1.0"?>
 <!DOCTYPE benchmark PUBLIC "+//IDN sosy-lab.org//DTD BenchExec benchmark 3.30//EN" "https://www.sosy-lab.org/benchexec/benchmark-3.30.dtd">
@@ -183,6 +181,7 @@ def write_benchmark_xml(set_files: dict[str, str]) -> None:
 </benchmark>
 '''
     write_if_changed(XML_PATH, contents)
+    return len(run_definitions)
 
 
 def main() -> None:
@@ -190,10 +189,11 @@ def main() -> None:
     for configuration in configurations:
         write_yaml(configuration)
     set_files = write_sets(configurations)
-    write_benchmark_xml(set_files)
+    run_count = write_benchmark_xml(set_files)
     print(
         f"Generated {len(configurations)} YAML configurations, "
-        f"{len(set_files)} set files, and {XML_PATH.relative_to(ROOT)}."
+        f"{len(set_files)} set files, and {XML_PATH.relative_to(ROOT)} "
+        f"with {run_count} run definitions."
     )
 
 
