@@ -3,6 +3,7 @@ package tools.refinery.measurement;
 import tools.refinery.logic.AbstractValue;
 import tools.refinery.logic.dnf.RelationalQuery;
 import tools.refinery.logic.term.cardinalityinterval.CardinalityIntervals;
+import tools.refinery.logic.term.intinterval.IntInterval;
 import tools.refinery.logic.term.truthvalue.TruthValue;
 import tools.refinery.store.dse.modification.ModificationAdapter;
 import tools.refinery.store.dse.propagation.PropagationAdapter;
@@ -118,6 +119,16 @@ public abstract class MeasurementBase implements MeasurementCase {
 
 	protected final Map<String, Map<Tuple, TruthValue>> relationMaps = new HashMap<>();
 
+	protected final Map<String, Map<Tuple, TruthValue>> enumAttributeMaps = new HashMap<>();
+
+	protected final Map<String, Map<Tuple, TruthValue>> booleanAttributeMaps = new HashMap<>();
+
+	protected final Map<String, Map<Tuple, IntInterval>> intAttributeMaps = new HashMap<>();
+
+	private final Map<PartialRelation, List<Integer>> enumLiterals = new LinkedHashMap<>();
+
+	private final Map<String, Integer> enumLiteralsByName = new HashMap<>();
+
 	private final Map<String, ScenarioRule> scenarioRules = new LinkedHashMap<>();
 
 
@@ -146,8 +157,18 @@ public abstract class MeasurementBase implements MeasurementCase {
 
 	protected abstract void seedModel(ModelSeed.Builder seedBuilder);
 
-	protected int getIndividualCount() {
-		return 0;
+	protected int enumLiteral(PartialRelation enumType, String name) {
+		var node = enumLiteralsByName.size();
+		var qualifiedName = enumType.name() + "::" + name;
+		if (enumLiteralsByName.putIfAbsent(qualifiedName, node) != null) {
+			throw new IllegalArgumentException("Duplicate enum literal: " + qualifiedName);
+		}
+		enumLiterals.computeIfAbsent(enumType, _ -> new ArrayList<>()).add(node);
+		return node;
+	}
+
+	protected final int getIndividualCount() {
+		return enumLiteralsByName.size();
 	}
 
 	protected Map<Tuple, TruthValue> getExistsSeed() {
@@ -159,6 +180,17 @@ public abstract class MeasurementBase implements MeasurementCase {
 				(map, row) -> map.put(Tuple.of(nodeId(row[0])), truthValue(row[1])));
 		loadCsvFiles(folder, relationMaps, "relation",
 				(map, row) -> map.put(Tuple.of(nodeId(row[0]), nodeId(row[1])), truthValue(row[2])));
+		loadCsvFiles(folder, booleanAttributeMaps, "attribute",
+				(map, row) -> map.put(Tuple.of(nodeId(row[0])), truthValue(row[1])));
+		loadCsvFiles(folder, intAttributeMaps, "attribute",
+				(map, row) -> map.put(Tuple.of(nodeId(row[0])), IntInterval.of(Integer.parseInt(row[1]))));
+		loadCsvFiles(folder, enumAttributeMaps, "attribute", (map, row) -> {
+			var literal = enumLiteralsByName.get(row[1]);
+			if (literal == null) {
+				throw new IllegalArgumentException("Invalid enum value: " + row[1]);
+			}
+			map.put(Tuple.of(nodeId(row[0]), literal), truthValue(row[2]));
+		});
 	}
 
 	@Override
@@ -212,6 +244,10 @@ public abstract class MeasurementBase implements MeasurementCase {
 				.seed(ContainmentHierarchyTranslator.CONTAINED_SYMBOL, builder -> builder.reducedValue(TruthValue.UNKNOWN))
 				.seed(ContainmentHierarchyTranslator.CONTAINER_SYMBOL, builder -> builder.reducedValue(TruthValue.UNKNOWN))
 				.seed(ContainmentHierarchyTranslator.CONTAINS_SYMBOL, builder -> builder.reducedValue(TruthValue.UNKNOWN));
+		enumLiterals.forEach((enumType, literals) -> seedBuilder.seed(enumType, builder -> {
+			literals.forEach(literal -> builder.put(Tuple.of(literal), TruthValue.TRUE));
+			builder.reducedValue(TruthValue.UNKNOWN);
+		}));
 		seedModel(seedBuilder);
 		for (var rule : scenarioRules.values()) {
 			seedBuilder.seed(rule.transition().preconditionRelation(),

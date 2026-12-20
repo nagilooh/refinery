@@ -41,21 +41,6 @@ import static tools.refinery.store.reasoning.literal.PartialLiterals.*;
 
 public class TrainBenchmarkMeasurement extends MeasurementBase {
 
-	int firstFreeId = 0;
-	int POSITION_FAILURE = firstFreeId++;
-	int POSITION_STRAIGHT = firstFreeId++;
-	int POSITION_DIVERGING = firstFreeId++;
-	int SIGNAL_FAILURE = firstFreeId++;
-	int SIGNAL_STOP = firstFreeId++;
-	int SIGNAL_GO = firstFreeId++;
-
-	Map<String, Tuple> positionEnumMap = new HashMap<>();
-	Map<String, Tuple> signalEnumMap = new HashMap<>();
-
-	Map<String, Map<Tuple, TruthValue>> enumAttributeMaps = new HashMap<>();
-	Map<String, Map<Tuple, TruthValue>> booleanAttributeMaps = new HashMap<>();
-	Map<String, Map<Tuple, IntInterval>> intAttributeMaps = new HashMap<>();
-
 	static final String RailwayContainerClassName = "RailwayContainer";
 	static final String RegionClassName = "Region";
 	static final String SemaphoreClassName = "Semaphore";
@@ -109,6 +94,13 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 	//	Enums
 	PartialRelation positionEnum = new PartialRelation(PositionEnumName, 1);
 	PartialRelation signalEnum = new PartialRelation(SignalEnumName, 1);
+
+	int POSITION_FAILURE = enumLiteral(positionEnum, "FAILURE");
+	int POSITION_STRAIGHT = enumLiteral(positionEnum, "STRAIGHT");
+	int POSITION_DIVERGING = enumLiteral(positionEnum, "DIVERGING");
+	int SIGNAL_FAILURE = enumLiteral(signalEnum, "FAILURE");
+	int SIGNAL_STOP = enumLiteral(signalEnum, "STOP");
+	int SIGNAL_GO = enumLiteral(signalEnum, "GO");
 
 	//	References
 	PartialRelation routes = new PartialRelation(routesRelationName, 2);
@@ -730,11 +722,6 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 	}
 
 	@Override
-	protected int getIndividualCount() {
-		return firstFreeId;
-	}
-
-	@Override
 	protected void configureDomain() {
 		posLength = Query.of("posLength", (builder, segment) -> builder
 				.clause(
@@ -933,34 +920,15 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 
 	@Override
 	protected void loadInput(String folder) {
-		signalEnumMap.put("Signal::FAILURE", Tuple.of(SIGNAL_FAILURE));
-		signalEnumMap.put("Signal::STOP", Tuple.of(SIGNAL_STOP));
-		signalEnumMap.put("Signal::GO", Tuple.of(SIGNAL_GO));
-		positionEnumMap.put("Position::FAILURE", Tuple.of(POSITION_FAILURE));
-		positionEnumMap.put("Position::STRAIGHT", Tuple.of(POSITION_STRAIGHT));
-		positionEnumMap.put("Position::DIVERGING", Tuple.of(POSITION_DIVERGING));
-		railwayContainerClassSet.put(Tuple.of(firstFreeId), TRUE);
+		// The container is the first node after the enum literals.
+		var railwayContainer = getIndividualCount();
+		railwayContainerClassSet.put(Tuple.of(railwayContainer), TRUE);
 
 		super.loadInput(folder);
-		loadCsvFiles(folder, booleanAttributeMaps, "attribute",
-				(map, row) -> map.put(Tuple.of(nodeId(row[0])), truthValue(row[1])));
-		loadCsvFiles(folder, intAttributeMaps, "attribute",
-				(map, row) -> map.put(Tuple.of(nodeId(row[0])), IntInterval.of(Integer.parseInt(row[1]))));
-		loadCsvFiles(folder, enumAttributeMaps, "attribute", (map, row) -> {
-			var enumValue = signalEnumMap.get(row[1]);
-			if (enumValue == null) {
-				enumValue = positionEnumMap.get(row[1]);
-			}
-			if (enumValue == null) {
-				throw new IllegalArgumentException("Invalid enum value: " + row[1]);
-			}
-			map.put(Tuple.of(nodeId(row[0]), enumValue.get(0)), truthValue(row[2]));
-		});
 
 		// The only RailwayContainer is the one created above, so it contains every Region and Route. The input has
 		// no 'regions' and 'routes' files, so add these containment links explicitly instead of relying on
 		// propagation to infer them (which doesn't happen with concrete reasoning).
-		var railwayContainer = firstFreeId;
 		regionClassSet.forEach((tuple, value) -> {
 			if (value.must()) {
 				regionsMap.put(Tuple.of(railwayContainer, tuple.get(0)), TRUE);
@@ -988,19 +956,9 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 				regions, routes, route);
 		seedFromMaps(seedBuilder, relationMaps, FALSE, requires, entry, exit, target, monitoredBy, connectsTo,
 				straight, diverging, location);
-		seedEnum(seedBuilder, signalEnum, signalEnumMap);
-		seedEnum(seedBuilder, positionEnum, positionEnumMap);
 		seedFromMaps(seedBuilder, enumAttributeMaps, FALSE, signal, position, currentPosition);
 		seedFromMaps(seedBuilder, booleanAttributeMaps, UNKNOWN, active);
 		seed(seedBuilder, length, lengthMap, IntInterval.UNKNOWN);
-	}
-
-	private static void seedEnum(ModelSeed.Builder seedBuilder, PartialRelation enumRelation,
-								 Map<String, Tuple> literals) {
-		seedBuilder.seed(enumRelation, builder -> {
-			literals.values().forEach(literal -> builder.put(literal, TRUE));
-			builder.reducedValue(UNKNOWN);
-		});
 	}
 
 	@Override
