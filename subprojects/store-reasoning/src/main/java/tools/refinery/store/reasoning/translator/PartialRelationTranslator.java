@@ -25,6 +25,7 @@ import tools.refinery.store.query.view.MayView;
 import tools.refinery.store.query.view.MustView;
 import tools.refinery.store.reasoning.ReasoningAdapter;
 import tools.refinery.store.reasoning.ReasoningBuilder;
+import tools.refinery.store.reasoning.ReasoningMode;
 import tools.refinery.store.reasoning.actions.PartialActionLiterals;
 import tools.refinery.store.reasoning.interpretation.PartialInterpretation;
 import tools.refinery.store.reasoning.interpretation.PartialRelationRewriter;
@@ -212,7 +213,7 @@ public final class PartialRelationTranslator extends PartialSymbolTranslator<Tru
 
 	@Override
 	protected void doConfigure(ModelStoreBuilder storeBuilder) {
-		concrete = storeBuilder.getAdapter(ReasoningBuilder.class).isConcrete();
+		concrete = storeBuilder.getAdapter(ReasoningBuilder.class).getMode() == ReasoningMode.CONCRETE;
 		setFallbackRoundingMode();
 		createFallbackQueryFromRewriter();
 		liftQueries(storeBuilder);

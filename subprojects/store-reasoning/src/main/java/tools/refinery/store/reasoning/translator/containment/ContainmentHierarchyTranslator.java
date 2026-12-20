@@ -25,6 +25,7 @@ import tools.refinery.store.model.ModelStoreConfiguration;
 import tools.refinery.store.query.view.AnySymbolView;
 import tools.refinery.store.reasoning.lifting.DnfLifter;
 import tools.refinery.store.reasoning.ReasoningBuilder;
+import tools.refinery.store.reasoning.ReasoningMode;
 import tools.refinery.store.reasoning.literal.Concreteness;
 import tools.refinery.store.reasoning.literal.CountLowerBoundLiteral;
 import tools.refinery.store.reasoning.literal.Modality;
@@ -304,7 +305,7 @@ public class ContainmentHierarchyTranslator implements ModelStoreConfiguration {
 
 	private void translateFocusNotContained(ModelStoreBuilder storeBuilder) {
 		var dseBuilderOption = storeBuilder.tryGetAdapter(DesignSpaceExplorationBuilder.class);
-		if (dseBuilderOption.isEmpty() || storeBuilder.getAdapter(ReasoningBuilder.class).isTransitionsOnly()) {
+		if (dseBuilderOption.isEmpty() || storeBuilder.getAdapter(ReasoningBuilder.class).getMode() != ReasoningMode.FULL) {
 			return;
 		}
 		var dseBuilder = dseBuilderOption.get();

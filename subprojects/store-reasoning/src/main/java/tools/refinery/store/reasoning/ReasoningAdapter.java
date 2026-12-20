@@ -68,24 +68,25 @@ public interface ReasoningAdapter extends ModelAdapter {
 
 	void resetInitialModel(ModelSeed modelSeed);
 
-	static ReasoningBuilder builder() {
-		return new ReasoningBuilderImpl();
-	}
-
 	/**
-	 * Creates a builder for reasoning over models where every value is concrete.
-	 * <p>
-	 * All queries are lifted with {@code (Modality.MUST, Concreteness.CANDIDATE)} only, no {@code may} or
-	 * {@code partial} variants of queries are created, and the {@code PARTIAL} interpretation of every symbol is the
-	 * same as its {@code CANDIDATE} interpretation. Decision rules, acceptance and exclusion criteria, and objectives
-	 * of partial symbols are not registered, because a concrete model has nothing left to refine.
-	 * <p>
-	 * Results are only meaningful if the model contains no {@code UNKNOWN} or {@code ERROR} values and no
-	 * multi-objects.
+	 * Creates a builder for {@link ReasoningMode#FULL} reasoning.
 	 *
 	 * @return The reasoning builder.
 	 */
-	static ReasoningBuilder concreteBuilder() {
-		return new ReasoningBuilderImpl(true);
+	static ReasoningBuilder builder() {
+		return builder(ReasoningMode.FULL);
+	}
+
+	/**
+	 * Creates a builder for the given reasoning mode.
+	 * <p>
+	 * The mode is fixed at creation, because it determines how the {@code lift} methods of the builder lift queries,
+	 * and queries may be lifted right after the builder is added to a store.
+	 *
+	 * @param mode The reasoning mode.
+	 * @return The reasoning builder.
+	 */
+	static ReasoningBuilder builder(ReasoningMode mode) {
+		return new ReasoningBuilderImpl(mode);
 	}
 }
