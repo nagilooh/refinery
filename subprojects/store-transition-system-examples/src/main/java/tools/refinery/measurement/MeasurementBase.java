@@ -61,6 +61,7 @@ public abstract class MeasurementBase implements MeasurementCase {
 	protected List<MeasuredTransitionRule.TransitionStats> transitionStats = new ArrayList<>();
 	protected long initStartTime;
 	protected long initTime;
+	protected long loadTime;
 	protected long heapUsedAfterLoad;
 
 	protected Set<String> symbolNamesToIgnoreForSize = new HashSet<>();
@@ -227,7 +228,9 @@ public abstract class MeasurementBase implements MeasurementCase {
 		configureDomain();
 		registerRules(getScenarioRules(scenario));
 
+		var loadStartTime = System.nanoTime();
 		loadInput(getInputFolder(getDefaultInputFolder()));
+		loadTime = System.nanoTime() - loadStartTime;
 		var nodeCount = classMaps.values().stream()
 				.flatMap(map -> map.keySet().stream())
 				.mapToInt(tuple -> tuple.get(0))
@@ -620,6 +623,10 @@ public abstract class MeasurementBase implements MeasurementCase {
 
 	public long getInitTime() {
 		return initTime;
+	}
+
+	public long getLoadTime() {
+		return loadTime;
 	}
 
 	public long getHeapUsedAfterLoad() {

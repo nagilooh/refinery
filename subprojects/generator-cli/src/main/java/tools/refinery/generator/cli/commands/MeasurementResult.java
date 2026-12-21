@@ -7,6 +7,7 @@ import java.util.List;
 public record MeasurementResult(String timestamp,
 								RunConfiguration config,
 								int actualSteps,
+								long loadingTime,
 								long initializationTime,
 								List<MeasuredTransitionRule.TransitionStats> transitionStats,
 								long heapUsedAfterGcBeforeRun,

@@ -17,6 +17,8 @@ public interface MeasurementCase {
 
 	int getTupleSize();
 
+	long getLoadTime();
+
 	long getInitTime();
 
 	long getHeapUsedAfterLoad();

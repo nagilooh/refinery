@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit;
 
 @Parameters(commandDescription = "Measure the generation of a model from a partial model")
 public class MeasureTransitionCommand implements Command {
-	String VERSION = "v2026-12-21-01-53";
+	String VERSION = "v2026-12-21-02-17";
 
 	DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
 
@@ -55,6 +55,7 @@ public class MeasureTransitionCommand implements Command {
 			"seed",
 			"actualSteps",
 			"iteration",
+			"loadingTime",
 			"initializationTime",
 			"heapUsedAfterGcBeforeRun",
 			"heapUsedAfterGcAfterLoad",
@@ -220,7 +221,7 @@ public class MeasureTransitionCommand implements Command {
 		// Load the model
 		measurement.init(config.size(), config.scenario(), config.abstraction(), config.reasoningMode(),
 				false);
-		var loadingTime = measurement.getInitTime();
+		var initializationTime = measurement.getInitTime();
 		var heapUsedAfterInit = HeapUsage.afterGc();
 
 		// Run the transformation + recheck loop
@@ -233,7 +234,8 @@ public class MeasureTransitionCommand implements Command {
 				timestamp,
 				config,
 				measurement.getActualSteps(),
-				loadingTime,
+				measurement.getLoadTime(),
+				initializationTime,
 				measurement.getTransitionStats(),
 				heapUsedBeforeRun,
 				measurement.getHeapUsedAfterLoad(),
@@ -286,6 +288,7 @@ public class MeasureTransitionCommand implements Command {
 						String.valueOf(config.seed()),
 						String.valueOf(result.actualSteps()),
 						String.valueOf(iteration),
+						String.valueOf(result.loadingTime()),
 						String.valueOf(result.initializationTime()),
 						String.valueOf(result.heapUsedAfterGcBeforeRun()),
 						String.valueOf(result.heapUsedAfterGcAfterLoad()),
