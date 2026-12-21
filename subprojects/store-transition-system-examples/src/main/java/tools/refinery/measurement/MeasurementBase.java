@@ -61,6 +61,7 @@ public abstract class MeasurementBase implements MeasurementCase {
 	protected List<MeasuredTransitionRule.TransitionStats> transitionStats = new ArrayList<>();
 	protected long initStartTime;
 	protected long initTime;
+	protected long heapUsedAfterLoad;
 
 	protected Set<String> symbolNamesToIgnoreForSize = new HashSet<>();
 
@@ -233,6 +234,7 @@ public abstract class MeasurementBase implements MeasurementCase {
 				.max().orElse(0) + 1;
 		System.out.println(nodeCount + " nodes in the model seed");
 
+		heapUsedAfterLoad = HeapUsage.afterGc();
 		initStartTime = System.nanoTime();
 		var seedBuilder = ModelSeed.builder(nodeCount)
 				.seed(MultiObjectTranslator.COUNT_SYMBOL, builder -> {
@@ -349,6 +351,8 @@ public abstract class MeasurementBase implements MeasurementCase {
 		this.currentVersion = model.commit();
 		this.queryEngine.flushChanges();
 		this.initTime = System.nanoTime() - initStartTime;
+		storeBuilder = null;
+		modelSeed = null;
 		this.propagationAdapter = model.getAdapter(PropagationAdapter.class);
 		this.dseAdapter = model.getAdapter(DesignSpaceExplorationAdapter.class);
 		this.tsAdapter = model.getAdapter(TransitionSystemAdapter.class);
@@ -616,6 +620,10 @@ public abstract class MeasurementBase implements MeasurementCase {
 
 	public long getInitTime() {
 		return initTime;
+	}
+
+	public long getHeapUsedAfterLoad() {
+		return heapUsedAfterLoad;
 	}
 
 	public List<MeasuredTransitionRule.TransitionStats> getTransitionStats() {

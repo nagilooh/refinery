@@ -14,7 +14,6 @@ import tools.refinery.store.reasoning.ReasoningMode;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
-import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.time.LocalDateTime;
@@ -26,7 +25,7 @@ import java.util.concurrent.TimeUnit;
 
 @Parameters(commandDescription = "Measure the generation of a model from a partial model")
 public class MeasureTransitionCommand implements Command {
-	String VERSION = "v2026-12-21-01-02";
+	String VERSION = "v2026-12-21-01-53";
 
 	DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
 
@@ -57,7 +56,10 @@ public class MeasureTransitionCommand implements Command {
 			"actualSteps",
 			"iteration",
 			"initializationTime",
-			"heapUsedAfterGcBeforeRun"
+			"heapUsedAfterGcBeforeRun",
+			"heapUsedAfterGcAfterLoad",
+			"heapUsedAfterGcAfterInit",
+			"heapUsedAfterGcAfterSteps"
 	));
 
 	private final List<String> transitionsHeader = new ArrayList<>(Arrays.asList(
@@ -205,27 +207,9 @@ public class MeasureTransitionCommand implements Command {
 		return RefineryCli.EXIT_SUCCESS;
 	}
 
-	/**
-	 * Runs a full garbage collection and returns the heap still in use afterwards. Called before every iteration:
-	 * if this value grows from iteration to iteration, something still references the model of an earlier one.
-	 */
-	static long heapUsedAfterGc() {
-		var memoryBean = ManagementFactory.getMemoryMXBean();
-		long used = Long.MAX_VALUE;
-		// Repeat until the used heap stops shrinking (bounded), as one System.gc() may not clear everything.
-		for (int i = 0; i < 5; i++) {
-			System.gc();
-			long current = memoryBean.getHeapMemoryUsage().getUsed();
-			if (current >= used) {
-				return current;
-			}
-			used = current;
-		}
-		return used;
-	}
-
 	private MeasurementResult runMeasurement(RunConfiguration config) throws IOException {
-		var heapUsedBeforeRun = heapUsedAfterGc();
+		// If this value grows from iteration to iteration, something still references the model of an earlier one.
+		var heapUsedBeforeRun = HeapUsage.afterGc();
 		System.out.printf("Heap in use after GC before run: %d MiB%n", heapUsedBeforeRun / (1024 * 1024));
 		var timestamp = LocalDateTime.now().format(formatter);
 		MeasurementCase measurement = switch (config.domain()) {
@@ -237,9 +221,11 @@ public class MeasureTransitionCommand implements Command {
 		measurement.init(config.size(), config.scenario(), config.abstraction(), config.reasoningMode(),
 				false);
 		var loadingTime = measurement.getInitTime();
+		var heapUsedAfterInit = HeapUsage.afterGc();
 
 		// Run the transformation + recheck loop
 		measurement.transformAndRecheck(config.steps());
+		var heapUsedAfterSteps = HeapUsage.afterGc();
 
 		measurement.finish();
 
@@ -249,7 +235,10 @@ public class MeasureTransitionCommand implements Command {
 				measurement.getActualSteps(),
 				loadingTime,
 				measurement.getTransitionStats(),
-				heapUsedBeforeRun);
+				heapUsedBeforeRun,
+				measurement.getHeapUsedAfterLoad(),
+				heapUsedAfterInit,
+				heapUsedAfterSteps);
 	}
 
 	private void printHeaderToCsv(List<String> header, String csvPath) throws IOException {
@@ -298,7 +287,10 @@ public class MeasureTransitionCommand implements Command {
 						String.valueOf(result.actualSteps()),
 						String.valueOf(iteration),
 						String.valueOf(result.initializationTime()),
-						String.valueOf(result.heapUsedAfterGcBeforeRun())
+						String.valueOf(result.heapUsedAfterGcBeforeRun()),
+						String.valueOf(result.heapUsedAfterGcAfterLoad()),
+						String.valueOf(result.heapUsedAfterGcAfterInit()),
+						String.valueOf(result.heapUsedAfterGcAfterSteps())
 				);
 	}
 

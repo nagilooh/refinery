@@ -19,5 +19,7 @@ public interface MeasurementCase {
 
 	long getInitTime();
 
+	long getHeapUsedAfterLoad();
+
 	List<MeasuredTransitionRule.TransitionStats> getTransitionStats();
 }

@@ -9,5 +9,8 @@ public record MeasurementResult(String timestamp,
 								int actualSteps,
 								long initializationTime,
 								List<MeasuredTransitionRule.TransitionStats> transitionStats,
-								long heapUsedAfterGcBeforeRun) {
+								long heapUsedAfterGcBeforeRun,
+								long heapUsedAfterGcAfterLoad,
+								long heapUsedAfterGcAfterInit,
+								long heapUsedAfterGcAfterSteps) {
 }
