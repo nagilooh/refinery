@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit;
 
 @Parameters(commandDescription = "Measure the generation of a model from a partial model")
 public class MeasureTransitionCommand implements Command {
-	String VERSION = "v2026-12-20-20-38";
+	String VERSION = "v2026-12-21-01-02";
 
 	DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
 
@@ -106,8 +106,8 @@ public class MeasureTransitionCommand implements Command {
 		this.size = size;
 	}
 
-	@Parameter(names = {"-seed", "-rs"}, description = "Seed of the random choices of the scenario; every run " +
-			"uses it (default: 1)")
+	@Parameter(names = {"-seed", "-rs"}, description = "Seed of the random choices of the scenario; iteration i " +
+			"uses seed + i, in the warmup and in the measurement (default: 1)")
 	public void setSeed(long seed) {
 		this.seed = seed;
 	}
@@ -191,13 +191,13 @@ public class MeasureTransitionCommand implements Command {
 		var warmupStart = System.currentTimeMillis();
 		for (int i = 0; i < warmupIterations ||
 				System.currentTimeMillis() - warmupStart < TimeUnit.SECONDS.toMillis(warmupTime); i++) {
-			var result = runMeasurement(warmupConfig);
+			var result = runMeasurement(warmupConfig.withSeed(warmupConfig.seed() + i));
 			printInitializationToCsv(i, result, MeasurementType.WARMUP, csvPathInitializationWarmup);
 			printInitializationToConsole(i, result, MeasurementType.WARMUP);
 			printTransitionsToCsv(i, result, MeasurementType.WARMUP, csvPathTransitionsWarmup);
 		}
 		for (int i = 0; i < config.runs(); i++) {
-			var result = runMeasurement(config);
+			var result = runMeasurement(config.withSeed(config.seed() + i));
 			printInitializationToCsv(i, result, MeasurementType.MEASUREMENT, csvPathInitialization);
 			printInitializationToConsole(i, result, MeasurementType.MEASUREMENT);
 			printTransitionsToCsv(i, result, MeasurementType.MEASUREMENT, csvPathTransitions);

@@ -14,4 +14,7 @@ public record RunConfiguration(
 		int steps,
 		long seed,
 		int runs) {
+	public RunConfiguration withSeed(long seed) {
+		return new RunConfiguration(domain, scenario, abstraction, reasoningMode, size, steps, seed, runs);
+	}
 }

@@ -840,7 +840,8 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 	/**
 	 * Generator for the choices that exist only in abstract models (which placement, move or tuple to take when an
 	 * uncertain value gives more than one), so that they don't shift the sequence of {@link #random}. Concrete and
-	 * abstract runs at the same size therefore play the same scenario. It is seeded with {@code randomSeed + 1}.
+	 * abstract runs at the same size therefore play the same scenario. It is seeded with the first value of
+	 * {@link #random}, which both take.
 	 */
 	private Random abstractRandom;
 
@@ -997,7 +998,7 @@ public class TrainBenchmarkMeasurement extends MeasurementBase {
 	 * missing expected activation aborts it too.
 	 */
 	private void simulate(int steps) {
-		abstractRandom = new Random(randomSeed + 1);
+		abstractRandom = new Random(random.nextLong());
 		var topology = readRouteTopology();
 		var capacity = topology.routes().size() - 1;
 		actualSteps = Math.min(steps, capacity);

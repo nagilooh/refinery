@@ -199,7 +199,7 @@ public abstract class MeasurementBase implements MeasurementCase {
 	public void init(int size, MeasurementScenario scenario, Abstraction abstraction, ReasoningMode reasoningMode,
 					 boolean visualize) {
 		this.visualize = visualize;
-		this.random = new Random(randomSeed);
+		this.random = new Random(new SplittableRandom(randomSeed).nextLong());
 		this.scenario = scenario;
 		this.abstraction = abstraction;
 		this.size = size;
